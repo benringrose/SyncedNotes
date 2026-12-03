@@ -215,11 +215,41 @@
                     <button type="button" class="tb" data-md="image" title="Insert image" aria-label="Insert image"><i class="bi bi-image"></i></button>
                     <button type="button" class="tb" data-md="table" title="Table" aria-label="Table"><i class="bi bi-table"></i></button>
                     <button type="button" class="tb" data-md="hr" title="Divider" aria-label="Divider"><i class="bi bi-dash-lg"></i></button>
+                    <span class="sep"></span>
+                    <button type="button" class="tb" data-md="find" title="Find and replace (Ctrl+H)" aria-label="Find and replace"><i class="bi bi-search"></i></button>
                 </div>
 
                 <div class="editor-body" id="editorBody" data-mode="split">
                     <div class="editor-input-wrap">
-                        <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images here." aria-label="Note content"></textarea>
+                        <div class="find-bar" id="findBar" role="search" aria-label="Find and replace in this note" hidden>
+                            <div class="find-row">
+                                <button type="button" class="fb" id="findToggleReplace" title="Show replace (Ctrl+H)" aria-label="Show replace" aria-expanded="false" aria-controls="findReplaceRow"><i class="bi bi-chevron-right"></i></button>
+                                <div class="find-field">
+                                    <input type="text" id="findInput" class="form-control form-control-sm" placeholder="Find" aria-label="Find" autocomplete="off" spellcheck="false" maxlength="1000" />
+                                    <div class="find-options">
+                                        <button type="button" class="fo" data-find-opt="matchCase" title="Match case (Alt+C)" aria-label="Match case" aria-pressed="false"><span class="fo-case">Aa</span></button>
+                                        <button type="button" class="fo" data-find-opt="wholeWord" title="Match whole word (Alt+W)" aria-label="Match whole word" aria-pressed="false"><span class="fo-word">ab</span></button>
+                                        <button type="button" class="fo" data-find-opt="regex" title="Use regular expression (Alt+R)" aria-label="Use regular expression" aria-pressed="false"><i class="bi bi-regex"></i></button>
+                                    </div>
+                                </div>
+                                <span class="find-count" id="findCount" aria-live="polite"></span>
+                                <button type="button" class="fb" data-find="prev" title="Previous match (Shift+Enter)" aria-label="Previous match"><i class="bi bi-arrow-up"></i></button>
+                                <button type="button" class="fb" data-find="next" title="Next match (Enter)" aria-label="Next match"><i class="bi bi-arrow-down"></i></button>
+                                <button type="button" class="fb" data-find="close" title="Close (Esc)" aria-label="Close find"><i class="bi bi-x-lg"></i></button>
+                            </div>
+                            <div class="find-row" id="findReplaceRow" hidden>
+                                <span class="fb-spacer"></span>
+                                <div class="find-field">
+                                    <input type="text" id="replaceInput" class="form-control form-control-sm" placeholder="Replace" aria-label="Replace with" autocomplete="off" spellcheck="false" maxlength="1000" />
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary find-action" data-find="replace" title="Replace (Enter)">Replace</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary find-action" data-find="replaceAll" title="Replace all (Ctrl+Alt+Enter)">Replace all</button>
+                            </div>
+                        </div>
+                        <div class="md-input-stack">
+                            <div class="md-highlights" id="findHighlights" aria-hidden="true"><div class="md-highlights-inner"></div></div>
+                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images here." aria-label="Note content"></textarea>
+                        </div>
                     </div>
                     <div class="editor-preview-wrap" id="previewScroll">
                         <article id="notePreview" class="markdown-body" aria-label="Preview"></article>
@@ -261,6 +291,7 @@
     <script src="~/js/app/markdown.js" asp-append-version="true"></script>
     <script src="~/js/app/history.js" asp-append-version="true"></script>
     <script src="~/js/app/editor.js" asp-append-version="true"></script>
+    <script src="~/js/app/find.js" asp-append-version="true"></script>
     <script src="~/js/app/list.js" asp-append-version="true"></script>
     <script src="~/js/app/sidebar.js" asp-append-version="true"></script>
     <script src="~/js/app/commands.js" asp-append-version="true"></script>

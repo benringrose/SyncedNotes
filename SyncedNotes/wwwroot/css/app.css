@@ -767,6 +767,8 @@ kbd {
 .editor.mode-preview .md-toolbar { display: none; }
 
 .editor-input-wrap, .editor-preview-wrap { min-height: 0; min-width: 0; position: relative; }
+.editor-input-wrap { display: flex; flex-direction: column; container: editor-input / inline-size; }
+.md-input-stack { position: relative; flex: 1 1 auto; min-height: 0; }
 .editor-preview-wrap { overflow-y: auto; border-left: 1px solid var(--sn-border); scrollbar-width: thin; }
 .editor-body[data-mode="preview"] .editor-preview-wrap { border-left: 0; }
 .editor-preview-wrap .markdown-body { padding: 18px 28px 30vh; max-width: 860px; }
@@ -792,6 +794,7 @@ kbd {
 }
 
 .md-input::placeholder { color: var(--sn-muted); opacity: 0.7; }
+.md-input-stack .md-input { position: relative; z-index: 1; }
 .font-serif { --editor-font: "Iowan Old Style", "Charter", "Georgia", "Cambria", "Times New Roman", serif; }
 .font-mono { --editor-font: var(--mono-font); }
 .editor-body[data-mode="edit"] .md-input { max-width: 900px; margin: 0 auto; }
@@ -813,6 +816,86 @@ kbd {
 }
 
 .editor-body.drag-over .drop-overlay { display: flex; }
+
+/* ---------- Find & replace (Ctrl+F / Ctrl+H) ---------- */
+.find-bar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px 22px;
+    border-bottom: 1px solid var(--sn-border);
+    background: var(--sn-surface-2);
+}
+
+.find-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.find-field { position: relative; flex: 1 1 auto; min-width: 0; max-width: 380px; }
+.find-field .form-control { background-color: var(--sn-surface); }
+.find-field #findInput { padding-right: 84px; }
+.find-bar.no-results #findInput { border-color: var(--sn-danger); }
+.find-bar.no-results #findInput:focus { box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.2); }
+.find-options { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; }
+.find-options .fo {
+    width: 25px;
+    height: 23px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--sn-muted);
+    display: inline-grid;
+    place-items: center;
+    font-size: 0.9rem;
+    line-height: 1;
+}
+
+.find-options .fo:hover { background: var(--sn-hover); color: var(--sn-text); }
+.find-options .fo.active { background: var(--sn-accent-soft); color: var(--sn-accent); border-color: color-mix(in srgb, var(--sn-accent) 45%, transparent); }
+.find-options .fo-case, .find-options .fo-word { font-size: 0.74rem; font-weight: 650; }
+.find-options .fo-word { text-decoration: underline; text-underline-offset: 2px; }
+.find-bar .fb {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--sn-muted);
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    font-size: 0.95rem;
+}
+
+.find-bar .fb:hover:not(:disabled) { background: var(--sn-hover); color: var(--sn-text); }
+.find-bar .fb:disabled { opacity: 0.35; }
+.find-bar .fb-spacer { width: 28px; flex: 0 0 auto; }
+.find-count { flex: 0 0 auto; min-width: 76px; padding: 0 4px; font-size: 0.78rem; color: var(--sn-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.find-bar.no-results .find-count { color: var(--sn-danger); }
+.find-bar .find-action { flex: 0 0 auto; padding: 2px 10px; font-size: 0.8rem; white-space: nowrap; }
+.find-count .fc-short { display: none; }
+
+/* A narrow editor column (split view on smaller screens, phones): keep room to see what you type. */
+@container editor-input (max-width: 460px) {
+    .find-bar { padding: 6px 8px; }
+    .find-row { gap: 2px; }
+    .find-field { max-width: none; }
+    .find-field #findInput { padding-right: 72px; }
+    .find-options .fo { width: 22px; }
+    .find-count { min-width: 0; padding: 0 3px; }
+    .find-count .fc-long { display: none; }
+    .find-count .fc-short { display: inline; }
+    .find-bar .find-action { padding: 2px 7px; }
+}
+
+/* The match highlights sit behind the transparent textarea; find.js copies its font, padding and size. */
+.md-highlights { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.md-highlights-inner { position: relative; box-sizing: border-box; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
+.md-highlights mark { padding: 0; margin: 0; border-radius: 2px; color: transparent; background: rgba(250, 204, 21, 0.42); }
+.md-highlights mark.current { background: rgba(249, 115, 22, 0.5); box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.85); }
+.md-highlights mark:empty { box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.85); }
+[data-bs-theme="dark"] .md-highlights mark { background: rgba(250, 204, 21, 0.3); }
+[data-bs-theme="dark"] .md-highlights mark.current { background: rgba(249, 115, 22, 0.5); box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.9); }
 
 .editor-footer {
     display: flex;
@@ -848,7 +931,7 @@ body.focus-mode .sidebar, body.focus-mode .list-pane, body.focus-mode .pane-resi
     .md-input, .editor-preview-wrap .markdown-body { padding-left: 20px; padding-right: 20px; }
     .editor-title-row { padding-left: 20px; padding-right: 20px; }
     .editor-tags { padding-left: 68px; padding-right: 20px; }
-    .md-toolbar { padding-left: 14px; padding-right: 14px; }
+    .md-toolbar, .find-bar { padding-left: 14px; padding-right: 14px; }
 }
 
 @media (max-width: 991.98px) {
@@ -876,6 +959,7 @@ body.focus-mode .sidebar, body.focus-mode .list-pane, body.focus-mode .pane-resi
     .editor-title-row { padding: 12px 14px 0; }
     .editor-tags { padding: 2px 14px 8px; }
     .md-input, .editor-preview-wrap .markdown-body { padding: 14px 16px 40vh; font-size: 16px; }
+    .find-field .form-control { font-size: 16px; } /* smaller text makes iOS zoom in on focus */
     .editor-header { padding: 6px 6px 6px 4px; }
     .save-status { display: none; }
     .note-list.grid .note-group { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 4px 12px; }

@@ -16,6 +16,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.
 - GitHub-flavoured Markdown: tables, task lists you can tick in the preview, and wiki links such as `[[Another note]]`.
 - **Code blocks with syntax highlighting** (highlight.js, about 40 languages including C#, SQL, PowerShell, TypeScript and Python) and a copy button.
+- **Find and replace** in the editor with <kbd>Ctrl</kbd>+<kbd>F</kbd> and <kbd>Ctrl</kbd>+<kbd>H</kbd> (<kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> on a Mac). Matches are highlighted as you type, and you can match case, match whole words or use regular expressions, with `$1` in the replacement.
 - **Undo and redo** that group typing by word. Note actions (archive, move, trash, pin, recolour) can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the toast's Undo button.
 - **Paste or drop images** into a note. They're stored on the device and uploaded on the next sync.
 
