@@ -277,7 +277,7 @@
         const n = store.getNote(id);
         if (!n) return;
         const binder = n.binderId ? store.getBinder(n.binderId) : null;
-        const words = util.wordCount(util.stripMarkdown(n.content));
+        const { words, images, seconds } = util.readingTime(n.content);
         const rows = [
             ['Title', n.title || 'Untitled'],
             ['Binder', binder ? binder.name : 'Unfiled'],
@@ -286,6 +286,7 @@
             ['Last edited', util.formatDateTime(n.updatedAt)],
             ['Words', words.toLocaleString()],
             ['Characters', (n.content || '').length.toLocaleString()],
+            ['Reading time', words || images ? util.formatReadingTime(seconds) : '—'],
             ['Sync', n.dirty && n.dirty.length ? 'Changes waiting to sync' : n.rev ? `Synced (revision ${n.rev})` : 'Not synced yet'],
             ['ID', `<code class="small">${esc(n.id)}</code>`],
         ];
@@ -371,7 +372,8 @@
         { id: 'editor.mode.split', group: 'View', title: 'Editor and preview side by side', icon: 'bi-layout-split', run: () => SN.editor.setMode('split', true) },
         { id: 'editor.mode.preview', group: 'View', title: 'Preview only', icon: 'bi-eye', run: () => SN.editor.setMode('preview', true) },
         { id: 'sidebar.toggle', group: 'View', title: 'Show / hide sidebar', icon: 'bi-layout-sidebar', keys: 'Ctrl+\\', run: () => SN.app.toggleSidebar() },
-        { id: 'focus.toggle', group: 'View', title: 'Focus mode (hide sidebar and list)', icon: 'bi-arrows-fullscreen', keys: 'Ctrl+Shift+\\', run: () => document.body.classList.toggle('focus-mode') },
+        { id: 'focus.toggle', group: 'View', title: 'Focus mode (hide sidebar and list)', icon: 'bi-arrows-fullscreen', keys: 'Ctrl+Shift+\\', run: () => SN.app.setFocusMode(!SN.app.isFocusMode()) },
+        { id: 'typewriter.toggle', group: 'View', title: 'Typewriter scrolling on / off (keep the line you\'re writing centred)', icon: 'bi-text-center', run: () => SN.typewriter.toggle() },
         { id: 'theme.cycle', group: 'View', title: 'Cycle theme (system / light / dark)', icon: 'bi-circle-half', keys: `${APP_MOD}+T`, run: () => SN.app.setTheme(window.SNTheme.cycle()) },
         { id: 'theme.light', group: 'View', title: 'Use light theme', icon: 'bi-sun', run: () => SN.app.setTheme('light') },
         { id: 'theme.dark', group: 'View', title: 'Use dark theme', icon: 'bi-moon-stars', run: () => SN.app.setTheme('dark') },
@@ -581,7 +583,7 @@
             if (mod && !e.altKey && !e.shiftKey && code === 'KeyY') { e.preventDefault(); redoAction(); return; }
             if (!mod && !e.altKey && e.key === '/') return trigger('search.focus');
             if (!mod && !e.altKey && e.key === '?') return trigger('help.shortcuts');
-            if (e.key === 'Escape' && document.body.classList.contains('focus-mode')) { document.body.classList.remove('focus-mode'); return; }
+            if (e.key === 'Escape' && SN.app.isFocusMode()) { SN.app.setFocusMode(false); return; }
             if (e.key === 'Escape' && SN.editor.currentId() && window.matchMedia('(max-width: 767.98px)').matches) return trigger('note.close');
         });
     }
