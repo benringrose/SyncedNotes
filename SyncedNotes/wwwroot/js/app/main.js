@@ -83,8 +83,7 @@
         closeNote() { setHash(hashFor(store.state.view), false); },
 
         go(view) {
-            store.setSearch('');
-            $('#searchInput').val('');
+            SN.search.reset();
             setHash(hashFor(view), false);
         },
 
@@ -92,7 +91,7 @@
             await SN.editor.flush();
             const view = store.state.view;
             if (view.type === 'trash' || view.type === 'archive') history.replaceState(null, '', '#/');
-            if (store.state.search) { store.setSearch(''); $('#searchInput').val(''); }
+            if (store.state.search) SN.search.reset();
             if (view.type === 'trash' || view.type === 'archive') applyRoute();
             const note = await store.createNote(init || {});
             createdHere.add(note.id);
@@ -101,8 +100,8 @@
         },
 
         stepNote(delta) {
-            const { pinned, others } = store.visibleNotes();
-            const all = [...pinned, ...others];
+            const { pinned, others, close } = store.visibleNotes();
+            const all = [...pinned, ...others, ...close];
             if (!all.length) return;
             const idx = all.findIndex((n) => n.id === SN.editor.currentId());
             const next = all[util.clamp(idx < 0 ? 0 : idx + delta, 0, all.length - 1)];
@@ -230,8 +229,7 @@
         if (params.has('q')) {
             const q = params.get('q') || '';
             clean();
-            $('#searchInput').val(q);
-            store.setSearch(q);
+            SN.search.searchFor(q);
         }
         if (params.get('recovered') === '1') {
             clean();
@@ -275,14 +273,6 @@
 
     // ------------------------------------------------------------------ Global behaviours
     function bindGlobal() {
-        // Search box.
-        const search = util.debounce((q) => store.setSearch(q), 120);
-        $('#searchInput').on('input', function () { search(this.value); })
-            .on('keydown', function (e) {
-                if (e.key === 'Escape') { this.value = ''; store.setSearch(''); this.blur(); }
-                if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); SN.list.focusSelected(); }
-            });
-
         // Import files chosen with the picker.
         $('#importFileInput').on('change', async function () {
             const notes = await store.importFiles(Array.from(this.files || []));
@@ -431,6 +421,7 @@
         SN.editor.init();
         SN.find.init();
         SN.list.init();
+        SN.search.init();
         SN.sidebar.init();
         SN.commands.init();
         SN.settings.init();

@@ -29,7 +29,10 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Reorder notes and binders.
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
   - Drop `.md` files to import them, or images into the editor.
-- Search titles, content and tags (`#tag` filters by tag), with matches highlighted.
+- **Search** titles, content and tags (`#tag` filters by tag), with matches highlighted.
+  - It forgives typos: "meetnig" finds "meeting". Exact matches come first, and notes that only match with a typo are listed after them under **Close matches**.
+  - Accents don't matter, so "cafe" finds "café".
+  - The empty search box lists your **recent searches**. Pick one with the arrow keys and <kbd>Enter</kbd>, or press <kbd>Delete</kbd> to forget it.
 
 **Offline and sync**
 - Works offline from the first visit: a service worker caches the app and IndexedDB stores your notes.
@@ -249,11 +252,12 @@ SyncedNotes/
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, PWA
+  wwwroot/js/app/         jQuery UI modules: store, search, editor, list, sidebar, commands/palette, lock, settings, PWA
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
 tests/e2e/                End-to-end tests (Playwright + virtual passkey authenticator) and screenshot script
+tests/js/                 Unit tests for front-end logic (Node's built-in test runner)
 tools/PowerToys/          PowerToys Command Palette extension and setup guide
 tools/icons/              Icon sources and the script that renders the PNG/ICO files
 ```
@@ -277,6 +281,12 @@ dotnet test
 ```
 
 `dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images, export, API tokens, CSRF and rate limits, and checks that one account can't see another's notes.
+
+The note search has unit tests that need only Node.js:
+
+```bash
+node --test tests/js/search.test.mjs
+```
 
 End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator.
 

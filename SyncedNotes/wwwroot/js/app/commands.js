@@ -358,6 +358,11 @@
         goCmd('all', 'all notes', 'bi-journal-text'), goCmd('pinned', 'pinned notes', 'bi-pin-angle'),
         goCmd('unfiled', 'unfiled notes', 'bi-inbox'), goCmd('archive', 'archive', 'bi-archive'), goCmd('trash', 'trash', 'bi-trash3'),
         { id: 'search.focus', group: 'Go to', title: 'Search notes', icon: 'bi-search', keys: '/', run: () => SN.app.focusSearch() },
+        {
+            id: 'search.clearRecent', group: 'App', title: 'Clear recent searches', icon: 'bi-clock-history',
+            when: () => SN.search.recent.list().length > 0,
+            run: async () => { await SN.search.recent.clear(); ui.toast('Recent searches cleared', { type: 'success', timeout: 2000 }); },
+        },
         { id: 'palette.open', group: 'Go to', title: 'Command palette', icon: 'bi-command', keys: 'Ctrl+K', run: () => palette.open('') },
         { id: 'palette.commands', group: 'Go to', title: 'Show all commands', icon: 'bi-terminal', keys: 'Ctrl+Shift+P', run: () => palette.open('>') },
 
@@ -459,10 +464,17 @@
                 if (!term) {
                     matches = notes.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 7).map((n) => ({ n }));
                 } else {
-                    const lower = term.toLowerCase();
+                    // Abbreviations of the title rank first ("mtg" finds "Meeting"), then the title with typos, then
+                    // the words anywhere in the note: exactly, then with typos.
+                    const query = SN.search.parse(term, { tags: false });
                     matches = notes.map((n) => {
-                        let s = util.fuzzyScore(term, n.title || util.deriveTitle(n.content));
-                        if (s < 0 && (n.content || '').toLowerCase().includes(lower)) s = 1;
+                        const title = n.title || util.deriveTitle(n.content);
+                        let s = util.fuzzyScore(term, title);
+                        if (s < 0 && SN.search.matchText(title, query)) s = 2;
+                        if (s < 0) {
+                            const m = SN.search.match(n, query);
+                            if (m) s = m.exact ? 1 : 0.5;
+                        }
                         return { n, s };
                     }).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s || b.n.updatedAt - a.n.updatedAt).slice(0, 12);
                 }
