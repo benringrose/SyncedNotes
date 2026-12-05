@@ -102,6 +102,52 @@ test('undoes and redoes typing word by word', async () => {
   assert.equal(await page.inputValue('#noteContent'), full);
 });
 
+test('finds and replaces in the editor with Ctrl+F and Ctrl+H', async () => {
+  const content = () => page.inputValue('#noteContent');
+  const count = () => page.$eval('#findCount', (el) => (el.querySelector('.fc-long') || el).textContent);
+  const focused = () => page.evaluate(() => document.activeElement.id);
+  await page.click('#noteContent');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\nship it, then ship the docs');
+  const before = await content();
+  await page.keyboard.press('Control+Home');
+
+  await page.keyboard.press('Control+KeyF');
+  assert.equal(await focused(), 'findInput');
+  assert.equal(await page.isVisible('#findReplaceRow'), false);
+  await page.keyboard.type('SHIP');
+  assert.equal(await count(), '1 of 2');
+  assert.equal(await page.locator('#findHighlights mark').count(), 2);
+  await page.keyboard.press('Alt+KeyC');
+  assert.equal(await count(), 'No results', 'match case');
+  await page.keyboard.press('Alt+KeyC');
+  await page.keyboard.press('Enter');
+  assert.equal(await count(), '2 of 2');
+
+  // Enter in the replace box replaces the selected match and moves on.
+  await page.keyboard.press('Control+KeyH');
+  assert.equal(await focused(), 'replaceInput');
+  await page.keyboard.type('release');
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith('\nship it, then release the docs'));
+  assert.equal(await count(), '1 of 1');
+
+  // Regular expressions with $1 in the replacement; Replace all is a single undo step.
+  await page.keyboard.press('Alt+KeyR');
+  await page.fill('#findInput', '(\\w+) it,');
+  await page.fill('#replaceInput', '$1 everything,');
+  await page.keyboard.press('Control+Alt+Enter');
+  assert.ok((await content()).endsWith('\nship everything, then release the docs'));
+  await page.keyboard.press('Alt+KeyR');
+
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#findBar'), false);
+  assert.equal(await focused(), 'noteContent');
+  await page.keyboard.press('Control+KeyZ');
+  await page.keyboard.press('Control+KeyZ');
+  assert.equal(await content(), before);
+});
+
 test('pins, archives and undoes note actions', async () => {
   const id = await page.evaluate(() => SN.editor.currentId());
   await page.keyboard.press('Alt+KeyP');

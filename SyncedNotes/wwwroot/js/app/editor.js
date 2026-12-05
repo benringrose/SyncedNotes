@@ -14,6 +14,9 @@
     let syncingScroll = false;
     let previewStale = true;
     const histories = new Map();
+    const listeners = [];
+    /** Tells other modules (find & replace) about 'change', 'note', 'close', 'mode' and 'readonly' events. */
+    const emit = (type) => listeners.forEach((fn) => fn(type));
 
     const persistSoon = util.debounce(() => persist(), 450, 3000);
     const previewSoon = util.debounce(() => renderPreview(), 140, 700);
@@ -50,6 +53,7 @@
             ta.scrollTop = 0;
             previewScroll.scrollTop = 0;
             if (switching) ta.setSelectionRange(0, 0);
+            emit(switching ? 'note' : 'change');
         }
 
         applyReadOnly(note);
@@ -77,6 +81,7 @@
         $empty.prop('hidden', false);
         document.body.classList.remove('note-open');
         store.select(null);
+        emit('close');
     }
 
     /** Writes pending edits to the offline store immediately. */
@@ -109,6 +114,7 @@
         $('#tagInput').prop('hidden', readOnly);
         $('#mdToolbar .tb').prop('disabled', readOnly);
         $editor.toggleClass('read-only', readOnly);
+        emit('readonly');
     }
 
     function updateChrome(note) {
@@ -205,6 +211,7 @@
         });
         if (next !== 'edit' && previewStale) renderPreview();
         if (save) store.setPrefs({ editorMode: next });
+        emit('mode');
     }
 
     function cycleMode() {
@@ -229,6 +236,7 @@
         if (mode !== 'edit') previewSoon();
         countsSoon();
         updateUndoButtons();
+        emit('change');
     }
 
     /** Replaces [start, end) with text as a single undo step and selects [selStart, selEnd). */
@@ -389,6 +397,7 @@
             case 'table':
                 return insertBlock('| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |', 2, 10);
             case 'hr': return insertBlock('---\n');
+            case 'find': return SN.find && SN.find.open({ replace: true });
             default: return undefined;
         }
     }
@@ -511,6 +520,8 @@
             }
             if (e.key === 'Escape') {
                 e.preventDefault();
+                // The first Esc closes find & replace; the next one leaves the editor.
+                if (SN.find && SN.find.isOpen()) { SN.find.close(); return; }
                 ta.blur();
                 if (SN.list) SN.list.focusSelected();
             }
@@ -675,6 +686,7 @@
                     ta.setSelectionRange(s, e);
                     hist().breakGroup();
                     hist().record(ta.value, before, { start: s, end: e }, 'external');
+                    emit('change');
                 }
                 lastSaved = { title: titleEl.value, content: ta.value };
                 previewStale = true;
@@ -722,8 +734,12 @@
 
     SN.editor = {
         init, open, close, flush, undo, redo, format, setMode, cycleMode, insertImages,
+        /** Replaces [start, end) of the content as one undo step (see edit). */
+        replaceRange: edit,
+        onEvent: (fn) => listeners.push(fn),
         currentId: () => noteId,
         mode: () => mode,
+        isReadOnly: () => readOnly,
         focus(where) { if (!noteId) return; if (where === 'title') titleEl.focus(); else ta.focus(); },
         hasFocus: () => document.activeElement === ta || document.activeElement === titleEl,
         textarea: () => ta,

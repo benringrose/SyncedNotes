@@ -385,6 +385,9 @@
         { id: 'help.shortcuts', group: 'App', title: 'Keyboard shortcuts', icon: 'bi-keyboard', keys: '?', run: showShortcuts },
         { id: 'app.install', group: 'App', title: 'Install SyncedNotes as an app', icon: 'bi-download', when: () => SN.pwa && SN.pwa.canInstall(), run: () => SN.pwa.install() },
         { id: 'account.signout', group: 'App', title: 'Sign out', icon: 'bi-box-arrow-right', run: signOut },
+
+        { id: 'editor.find', group: 'Writing', title: 'Find in note', icon: 'bi-search', keys: 'Ctrl+F', when: noteOpen, run: () => SN.find.open() },
+        { id: 'editor.replace', group: 'Writing', title: 'Find and replace in note', icon: 'bi-arrow-left-right', keys: SN.find.REPLACE_KEYS, when: () => noteOpen() && !SN.editor.isReadOnly(), run: () => SN.find.open({ replace: true }) },
     ].forEach(register);
 
     // Editor-only shortcuts shown in the help.
@@ -393,6 +396,11 @@
         ['Link', 'Ctrl+K'], ['Numbered list', 'Ctrl+Shift+7'], ['Bulleted list', 'Ctrl+Shift+8'], ['Checklist', 'Ctrl+Shift+9'],
         ['Undo / redo', 'Ctrl+Z / Ctrl+Y'], ['Indent / outdent', 'Tab / Shift+Tab'], ['Leave the editor', 'Esc'],
     ];
+    // Shown after Find (Ctrl+F) and Find and replace (Ctrl+H), which are registered commands.
+    const FIND_KEYS = [
+        ['Next / previous match', 'Enter / Shift+Enter'], ['Replace / replace all', 'Enter / Ctrl+Alt+Enter'],
+        ['Match case / whole word / regex', ['C', 'W', 'R'].map((k) => SN.find.OPTION_MOD + k).join(' / ')],
+    ];
 
     function showShortcuts() {
         const groups = {};
@@ -400,7 +408,7 @@
             if (!cmd.keys) continue;
             (groups[cmd.group] = groups[cmd.group] || []).push([cmd.title, cmd.keys]);
         }
-        groups['Writing'] = EDITOR_KEYS;
+        groups['Writing'] = EDITOR_KEYS.concat(groups['Writing'] || [], FIND_KEYS);
         groups['Note list'] = [['Move between notes', '↑ / ↓'], ['Open note in editor', 'Enter'], ['Note actions', 'Shift+F10 / right-click'], ['Move to trash', 'Delete']];
         const kbd = (keys) => keys.split(' / ').map((k) => k.split('+').map((p) => `<kbd>${esc(ui.formatShortcut(p))}</kbd>`).join(' ')).join(' / ');
         $('#shortcutsBody').html(Object.entries(groups).map(([g, rows]) =>
