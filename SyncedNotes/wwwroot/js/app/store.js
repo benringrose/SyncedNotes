@@ -121,17 +121,27 @@
         }
     }
 
-    /** Notes for the current view and search, split into pinned and other notes. */
-    function visibleNotes() {
-        const parsed = parseSearch(state.search);
-        const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && matchesSearch(n, parsed));
-        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt : comparator(state.prefs));
-        const splitPins = !['trash', 'archive', 'pinned'].includes(state.view.type);
+    /** Notes in a view that match a parsed search, sorted as the list shows them and split into pinned and other notes. */
+    function viewNotes(view, parsed) {
+        const list = Array.from(state.notes.values()).filter((n) => inView(n, view) && matchesSearch(n, parsed));
+        const sorted = list.sort(view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt : comparator(state.prefs));
+        const splitPins = !['trash', 'archive', 'pinned'].includes(view.type);
         return {
             pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
             others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
             total: sorted.length,
         };
+    }
+
+    /** Notes for the current view and search, split into pinned and other notes. */
+    function visibleNotes() {
+        return viewNotes(state.view, parseSearch(state.search));
+    }
+
+    /** Every note in a view, ignoring the search box, in the order its list shows them (pinned first). */
+    function notesInView(view) {
+        const { pinned, others } = viewNotes(view, parseSearch(''));
+        return pinned.concat(others);
     }
 
     function counts() {
@@ -547,7 +557,7 @@
     SN.store = {
         state, DEFAULT_PREFS, on, emit, broadcast,
         load, reloadFromDb,
-        getNote, getBinder, listBinders, visibleNotes, counts, allTags, findNoteByTitle, inView,
+        getNote, getBinder, listBinders, visibleNotes, notesInView, counts, allTags, findNoteByTitle, inView,
         minSortOrder: () => minSortOrder(state.notes),
         createNote, updateNote, updateNotes, deleteNotesForever,
         createBinder, updateBinder, updateBinders, deleteBinder,

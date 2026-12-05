@@ -1151,15 +1151,22 @@ body.dragging-note .sidebar [data-drop] { outline: 1px dashed transparent; }
 .app-banner .btn { margin-left: auto; }
 
 /* ==========================================================================
-   Print: just the note
+   Print
    ========================================================================== */
+/* Print and Export as PDF put the export document (styled by export.css) in #snPrintRoot and print only that. */
+@media screen { #snPrintRoot { display: none !important; } }
+
 @media print {
-    body.app-body { overflow: visible; background: #fff; }
-    .sidebar, .list-pane, .pane-resizer, .editor-header, .md-toolbar, .editor-tags, .editor-footer,
-    .editor-input-wrap, .toast-stack, .fab, .note-icon-btn, .editor-banner { display: none !important; }
-    .app, .editor-pane, .editor, .editor-body { display: block !important; height: auto !important; overflow: visible !important; }
-    .editor-preview-wrap { display: block !important; border: 0 !important; overflow: visible !important; }
-    .editor-preview-wrap .markdown-body { padding: 0 !important; max-width: none; }
-    .note-title-input { font-size: 22pt; }
-    .code-copy { display: none !important; }
+    body.sn-printing { height: auto !important; overflow: visible !important; padding: 0 !important; background: #fff !important; }
+    body.sn-printing > :not(#snPrintRoot) { display: none !important; }
+
+    /* Printing from the browser's own menu: just the open note. */
+    body.app-body:not(.sn-printing) { overflow: visible; background: #fff; }
+    body:not(.sn-printing) :is(.sidebar, .list-pane, .pane-resizer, .editor-header, .md-toolbar, .editor-tags, .editor-footer,
+        .editor-input-wrap, .toast-stack, .fab, .note-icon-btn, .editor-banner) { display: none !important; }
+    body:not(.sn-printing) :is(.app, .editor-pane, .editor, .editor-body) { display: block !important; height: auto !important; overflow: visible !important; }
+    body:not(.sn-printing) .editor-preview-wrap { display: block !important; border: 0 !important; overflow: visible !important; }
+    body:not(.sn-printing) .editor-preview-wrap .markdown-body { padding: 0 !important; max-width: none; }
+    body:not(.sn-printing) .note-title-input { font-size: 22pt; }
+    body:not(.sn-printing) .code-copy { display: none !important; }
 }
