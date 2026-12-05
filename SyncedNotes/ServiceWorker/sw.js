@@ -57,6 +57,8 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
     if (url.origin !== self.location.origin) return;
     if (url.pathname.startsWith('/api/') || url.pathname === '/sw.js' || url.pathname === '/healthz') return;
+    // Public links (/s/…) always come from the server, so turning one off takes effect at once, even for the owner.
+    if (url.pathname.startsWith('/s/')) return;
 
     if (request.mode === 'navigate') {
         event.respondWith(APP_PATHS.has(url.pathname.toLowerCase()) ? appShell(event) : page(event));

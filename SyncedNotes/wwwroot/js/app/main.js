@@ -434,6 +434,7 @@
         SN.sidebar.init();
         SN.commands.init();
         SN.settings.init();
+        SN.shares.init();
         bindGlobal();
         renderUser();
 

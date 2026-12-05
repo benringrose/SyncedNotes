@@ -155,11 +155,13 @@
                         <button type="button" class="btn btn-icon" data-cmd="note.pin" id="btnPin" title="Pin (Alt+P)" aria-label="Pin note"><i class="bi bi-pin-angle"></i></button>
                         <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.style" title="Colour &amp; icon" aria-label="Colour and icon"><i class="bi bi-palette"></i></button>
                         <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.archive" id="btnArchive" title="Archive (Alt+A)" aria-label="Archive note"><i class="bi bi-archive"></i></button>
+                        <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.share" id="btnShare" title="Share a read-only link" aria-label="Share a read-only link"><i class="bi bi-share"></i></button>
                         <div class="dropdown">
                             <button type="button" class="btn btn-icon" data-bs-toggle="dropdown" aria-expanded="false" title="More" aria-label="More actions"><i class="bi bi-three-dots-vertical"></i></button>
                             <ul class="dropdown-menu dropdown-menu-end" id="noteMoreMenu">
                                 <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.style"><i class="bi bi-palette"></i>Colour &amp; icon</button></li>
                                 <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.archive"><i class="bi bi-archive"></i><span data-archive-label>Archive</span></button></li>
+                                <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.share"><i class="bi bi-share"></i>Share read-only link…</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.duplicate"><i class="bi bi-copy"></i>Duplicate</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.export"><i class="bi bi-filetype-md"></i>Download as Markdown</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.copyMarkdown"><i class="bi bi-clipboard"></i>Copy Markdown</button></li>
@@ -294,6 +296,7 @@
     <script src="~/js/app/find.js" asp-append-version="true"></script>
     <script src="~/js/app/list.js" asp-append-version="true"></script>
     <script src="~/js/app/sidebar.js" asp-append-version="true"></script>
+    <script src="~/js/app/shares.js" asp-append-version="true"></script>
     <script src="~/js/app/commands.js" asp-append-version="true"></script>
     <script src="~/js/app/lock.js" asp-append-version="true"></script>
     <script src="~/js/app/settings.js" asp-append-version="true"></script>

@@ -71,11 +71,12 @@
         const menuBtn = '<button type="button" class="btn btn-icon btn-sm item-menu-btn" data-item-menu tabindex="-1" aria-label="Note actions"><i class="bi bi-three-dots"></i></button>';
         const common = `data-id="${n.id}" role="option" aria-selected="${selected}" tabindex="${selected ? 0 : -1}"`;
         const showSnippet = store.state.prefs.showSnippets !== false;
+        const shared = SN.shares.isShared(n.id) ? '<i class="bi bi-globe2 shared-icon" title="Shared with a read-only link"></i>' : '';
 
         if (grid) {
             const img = firstImage(n);
             return `<div class="note-card${colorCls}${selected ? ' selected' : ''}" ${common}>
-                <div class="nc-head"><span class="nc-icon">${ui.iconHtml(n.icon)}</span><div class="nc-title">${highlight(title, words)}</div>${n.pinned ? '<i class="bi bi-pin-angle-fill nc-pin" title="Pinned"></i>' : ''}</div>
+                <div class="nc-head"><span class="nc-icon">${ui.iconHtml(n.icon)}</span><div class="nc-title">${highlight(title, words)}</div>${shared}${n.pinned ? '<i class="bi bi-pin-angle-fill nc-pin" title="Pinned"></i>' : ''}</div>
                 <div class="nc-body${img ? ' has-image' : ''}">${highlight(snippetText(n, words), words)}</div>
                 ${img ? `<div class="nc-thumb" style="background-image:url('${esc(img)}')"></div>` : ''}
                 <div class="nc-foot"><div class="nc-chips">${binderChip}${tags}</div><span class="nc-date" title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms, true))}</span></div>
@@ -84,7 +85,7 @@
         return `<div class="note-item${colorCls}${selected ? ' selected' : ''}" ${common}>
             <span class="ni-icon">${ui.iconHtml(n.icon, n.pinned ? 'bi-pin-angle' : 'bi-file-earmark-text')}</span>
             <div class="ni-title">${highlight(title, words)}</div>
-            <div class="ni-meta">${n.pinned && n.icon ? '<i class="bi bi-pin-angle-fill" title="Pinned"></i>' : ''}<span title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms))}</span></div>
+            <div class="ni-meta">${shared}${n.pinned && n.icon ? '<i class="bi bi-pin-angle-fill" title="Pinned"></i>' : ''}<span title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms))}</span></div>
             ${showSnippet ? `<div class="ni-snippet">${highlight(snippetText(n, words), words) || '<em>No content</em>'}</div>` : ''}
             <div class="ni-tags">${binderChip}${tags}</div>
             ${menuBtn}</div>`;
@@ -351,6 +352,7 @@
         store.on('view', () => { scrollEl.scrollTop = 0; render(); });
         store.on('select', () => render());
         store.on('prefs', () => render());
+        store.on('shares', () => render());
         // Relative dates ("5 minutes ago") refresh once a minute.
         setInterval(() => { cache.clear(); render(); }, 60_000);
     }
