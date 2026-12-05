@@ -387,41 +387,72 @@
         emit('select', state.selectedId);
     }
 
-    // ------------------------------------------------------------------ Attachments (images)
-    const localUrls = new Map();
+    // ------------------------------------------------------------------ Attachments (images and other files)
+    /** Object URLs (and names) of attachments stored on this device, so they show before they're uploaded. */
+    const locals = new Map();
     const pendingUploads = new Set();
+
+    /** Files other than images are only ever downloaded, so their local copy is typed as plain binary. */
+    function addLocal(a) {
+        if (!a.blob || locals.has(a.id)) return;
+        const isFile = a.kind === 'file';
+        const blob = isFile ? new Blob([a.blob], { type: 'application/octet-stream' }) : a.blob;
+        locals.set(a.id, { url: URL.createObjectURL(blob), name: a.name || (isFile ? 'file' : 'image'), isFile });
+    }
+
+    /**
+     * Link text for a file: its name, escaping the characters that could end the link or turn part of it into code,
+     * emphasis, strikethrough or HTML. An underscore inside a word (my_file.pdf) is plain text in GFM, so it stays.
+     */
+    const markdownText = (name) => name.replace(/[\\`*[\]<~]|(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) => m.replace(/[\\`*[\]<~_]/, '\\$&'));
+
     const attachments = {
         MAX_BYTES: 15 * 1024 * 1024,
-        /** Saves images locally (they upload on the next sync) and returns their Markdown. */
+        /**
+         * Saves images and other files locally (they upload on the next sync) and returns their Markdown:
+         * an image for PNG, JPEG, GIF, WebP, BMP and AVIF, and a download link (titled with its size) for anything else.
+         */
         async add(files) {
             const out = [];
             for (const file of files) {
-                if (!file.type || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
-                    SN.ui.toast(`"${file.name || 'File'}" isn't a supported image.`, { type: 'warning' });
+                const label = file.name || 'File';
+                if (!file.size) {
+                    SN.ui.toast(`"${label}" is empty.`, { type: 'warning' });
                     continue;
                 }
                 if (file.size > attachments.MAX_BYTES) {
-                    SN.ui.toast(`"${file.name || 'Image'}" is larger than 15 MB.`, { type: 'warning' });
+                    SN.ui.toast(`"${label}" is larger than 15 MB.`, { type: 'warning' });
                     continue;
                 }
                 const id = util.uuid();
-                const name = (file.name && file.name !== 'image.png' ? file.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`);
-                await db.put('attachments', { id, blob: file, type: file.type, name, size: file.size, createdAt: Date.now(), uploaded: false });
-                localUrls.set(id, URL.createObjectURL(file));
+                const image = util.isInlineImageType(file.type);
+                const name = image
+                    ? (file.name && file.name !== 'image.png' ? file.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`)
+                    : (file.name || 'file');
+                const record = {
+                    id, blob: file, type: file.type || 'application/octet-stream', kind: image ? 'image' : 'file',
+                    name, size: file.size, createdAt: Date.now(), uploaded: false,
+                };
+                await db.put('attachments', record);
+                addLocal(record);
                 pendingUploads.add(id);
-                const alt = name.replace(/\.[^.]+$/, '').replace(/[[\]]/g, '');
-                out.push({ id, name, markdown: `![${alt}](/attachments/${id})` });
+                const markdown = image
+                    ? `![${name.replace(/\.[^.]+$/, '').replace(/[[\]]/g, '')}](/attachments/${id})`
+                    : `[${markdownText(name)}](/attachments/${id} "${util.formatBytes(file.size)}")`;
+                out.push({ id, name, image, markdown });
             }
             if (out.length) syncer.request(500);
             return out;
         },
-        localUrl: (id) => localUrls.get(id) || null,
+        localUrl: (id) => (locals.has(id) ? locals.get(id).url : null),
+        /** { url, name, isFile } for an attachment stored on this device, or null. */
+        local: (id) => locals.get(id) || null,
         pendingCount: () => pendingUploads.size,
-        /** Loads images that haven't been uploaded yet (on start-up and after every sync). */
+        /** Loads attachments that haven't been uploaded yet (on start-up and after every sync). */
         async loadPending() {
             pendingUploads.clear();
             for (const a of await db.getAll('attachments')) {
-                if (a.blob && !localUrls.has(a.id)) localUrls.set(a.id, URL.createObjectURL(a.blob));
+                addLocal(a);
                 if (!a.uploaded && !a.failed) pendingUploads.add(a.id);
             }
         },

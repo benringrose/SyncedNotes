@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 using SyncedNotes.Data;
 using SyncedNotes.Infrastructure;
 using SyncedNotes.Services;
@@ -8,7 +9,7 @@ using SyncedNotes.Sync;
 
 namespace SyncedNotes.Endpoints;
 
-/// <summary>Sync, image attachments and export for the signed-in (and unlocked) browser session.</summary>
+/// <summary>Sync, attachments (images and other files) and export for the signed-in (and unlocked) browser session.</summary>
 public static class NoteEndpoints
 {
     public const long MaxAttachmentBytes = 15 * 1024 * 1024;
@@ -46,7 +47,7 @@ public static class NoteEndpoints
                 $"SyncedNotes-{DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}.zip");
         });
 
-        // Images are referenced from Markdown as /attachments/{id}, so they live outside /api.
+        // Attachments are referenced from Markdown as /attachments/{id}, so they live outside /api.
         app.MapGet("/attachments/{id:guid}", DownloadAttachmentAsync)
             .RequireAuthorization()
             .AddEndpointFilter<RequireActiveSessionFilter>()
@@ -71,7 +72,7 @@ public static class NoteEndpoints
 
         if (request.ContentLength > MaxAttachmentBytes)
         {
-            return ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, "Images must be 15 MB or smaller.");
+            return TooLarge();
         }
 
         using var buffer = new MemoryStream();
@@ -81,33 +82,49 @@ public static class NoteEndpoints
         {
             if (buffer.Length + read > MaxAttachmentBytes)
             {
-                return ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, "Images must be 15 MB or smaller.");
+                return TooLarge();
             }
             buffer.Write(chunk, 0, read);
         }
 
         var data = buffer.ToArray();
-        var contentType = AttachmentRules.DetectImageType(data);
-        if (contentType is null)
+        if (data.Length == 0)
         {
-            return ApiProblems.Problem(StatusCodes.Status415UnsupportedMediaType,
-                "Unsupported image.", "PNG, JPEG, GIF, WebP, BMP and AVIF images are supported.");
+            return ApiProblems.BadRequest("The file is empty.");
         }
 
-        var fileName = Uri.UnescapeDataString(request.Headers["X-File-Name"].ToString());
+        // Images are recognised by their content and shown inline. Anything else is stored as a file that's only
+        // ever downloaded; its type comes from its name, never from the client's Content-Type.
+        var name = Uri.UnescapeDataString(request.Headers["X-File-Name"].ToString());
+        var imageType = AttachmentRules.DetectImageType(data);
+        string fileName, contentType;
+        if (imageType is not null)
+        {
+            contentType = imageType;
+            fileName = AttachmentRules.SanitizeFileName(name, contentType);
+        }
+        else
+        {
+            fileName = AttachmentRules.SanitizeFileName(name, AttachmentRules.BinaryType);
+            contentType = AttachmentRules.FileContentType(fileName);
+        }
+
         db.Attachments.Add(new Attachment
         {
             Id = id,
             UserId = userId,
-            FileName = AttachmentRules.SanitizeFileName(fileName, contentType),
+            FileName = fileName,
             ContentType = contentType,
             Size = data.Length,
             Data = data,
             CreatedAt = time.NowMs(),
         });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { id, size = data.Length, contentType });
+        return Results.Ok(new { id, size = data.Length, contentType, fileName });
     }
+
+    private static IResult TooLarge() =>
+        ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, "Attachments must be 15 MB or smaller.");
 
     private static async Task<IResult> DownloadAttachmentAsync(
         Guid id, HttpContext context, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
@@ -119,14 +136,20 @@ public static class NoteEndpoints
             .FirstOrDefaultAsync(ct);
         if (attachment is null)
         {
-            return ApiProblems.NotFound("Image not found.");
+            return ApiProblems.NotFound("Attachment not found.");
         }
+
+        // Images are shown inline; every other file is a download, so the browser never renders it on this origin.
+        // The sandbox policy and nosniff (from SecurityHeadersMiddleware) apply to both.
+        var image = AttachmentRules.IsImage(attachment.ContentType);
+        var disposition = new ContentDispositionHeaderValue(image ? "inline" : "attachment");
+        disposition.SetHttpFileName(attachment.FileName);
 
         var headers = context.Response.Headers;
         // Attachments never change once uploaded, so they can be cached forever (privately).
         headers.CacheControl = "private, max-age=31536000, immutable";
         headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
-        headers.ContentDisposition = $"inline; filename=\"{Uri.EscapeDataString(attachment.FileName)}\"";
-        return Results.File(attachment.Data, attachment.ContentType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{id:N}\""));
+        headers.ContentDisposition = disposition.ToString();
+        return Results.File(attachment.Data, attachment.ContentType, entityTag: new EntityTagHeaderValue($"\"{id:N}\""));
     }
 }

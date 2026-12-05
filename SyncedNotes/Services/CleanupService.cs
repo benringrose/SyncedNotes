@@ -8,7 +8,7 @@ namespace SyncedNotes.Services;
 
 /// <summary>
 /// Periodic housekeeping: permanently deletes notes that have been in the trash for 30 days and removes
-/// images that no note references any more.
+/// attachments (images and other files) that no note references any more.
 /// </summary>
 public sealed partial class CleanupService(IServiceScopeFactory scopes, TimeProvider time, ILogger<CleanupService> logger)
     : BackgroundService
@@ -70,7 +70,7 @@ public sealed partial class CleanupService(IServiceScopeFactory scopes, TimeProv
                 return expired.Count;
             }, ct);
 
-            // Images referenced by any remaining note (including archived and trashed ones) are kept.
+            // Attachments referenced by any remaining note (including archived and trashed ones) are kept.
             var referenced = new HashSet<Guid>();
             var contents = db.Notes.AsNoTracking()
                 .Where(n => n.UserId == userId && !n.IsDeleted && n.Content.Contains("/attachments/"))
@@ -96,7 +96,7 @@ public sealed partial class CleanupService(IServiceScopeFactory scopes, TimeProv
 
             if (purged > 0 || orphans.Count > 0)
             {
-                logger.LogInformation("Cleanup for {UserId}: {Notes} expired notes deleted, {Images} unused images removed.",
+                logger.LogInformation("Cleanup for {UserId}: {Notes} expired notes deleted, {Attachments} unused attachments removed.",
                     userId, purged, orphans.Count);
             }
         }
