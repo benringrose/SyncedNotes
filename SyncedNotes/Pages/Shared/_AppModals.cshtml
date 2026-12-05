@@ -120,3 +120,34 @@
         </div>
     </div>
 </div>
+
+<!-- Share a read-only link (js/app/shares.js) -->
+<div class="modal fade" id="shareModal" tabindex="-1" aria-labelledby="shareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="shareTitle"><i class="bi bi-globe2"></i> Share a read-only link</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="share-intro">
+                    Anyone with the link can read <strong id="shareNoteName"></strong> without signing in: its title, text and images.
+                    They can't change it or see your other notes, tags or binders. Edits show up on the link once they've synced.
+                </p>
+                <div id="shareStatus" role="status"></div>
+                <div class="share-links" id="shareLinks" aria-label="Links to this note"></div>
+                <form class="share-create" id="shareCreateForm" autocomplete="off">
+                    <label class="form-label small mb-1" for="shareExpiry">New link expires after</label>
+                    <div class="d-flex gap-2">
+                        <select class="form-select form-select-sm" id="shareExpiry"></select>
+                        <button type="submit" class="btn btn-primary btn-sm text-nowrap" id="shareCreate"><i class="bi bi-link-45deg"></i> Create link</button>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-link btn-sm me-auto px-0" data-cmd="settings.sharing">All shared links</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Done</button>
+            </div>
+        </div>
+    </div>
+</div>

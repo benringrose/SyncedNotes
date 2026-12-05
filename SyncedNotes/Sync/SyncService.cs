@@ -90,6 +90,17 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
             results.Notes.Add(ApplyNote(userId, state, change, notes, liveBinderIds, now));
         }
 
+        // Public links of permanently deleted notes go with them, so they stay dead even if another device's
+        // offline edits later bring the note back.
+        var tombstoned = noteChanges
+            .Where(c => c.Deleted && notes.TryGetValue(c.Id, out var n) && n.UserId == userId && n.IsDeleted)
+            .Select(c => c.Id)
+            .ToList();
+        if (tombstoned.Count > 0)
+        {
+            await db.NoteShares.Where(s => s.UserId == userId && tombstoned.Contains(s.NoteId)).ExecuteDeleteAsync(ct);
+        }
+
         // 3. Notes left in a deleted binder become unfiled (on every device).
         if (deletedBinderIds.Count > 0)
         {

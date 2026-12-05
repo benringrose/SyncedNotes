@@ -462,6 +462,48 @@ namespace SyncedNotes.Data.Migrations
                     b.ToTable("Notes");
                 });
 
+            modelBuilder.Entity("SyncedNotes.Data.NoteShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("ExpiresAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LastViewedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("NoteId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ViewCount")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NoteId");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "NoteId");
+
+                    b.ToTable("NoteShares");
+                });
+
             modelBuilder.Entity("SyncedNotes.Data.RecoveryCode", b =>
                 {
                     b.Property<int>("Id")
@@ -640,6 +682,21 @@ namespace SyncedNotes.Data.Migrations
 
             modelBuilder.Entity("SyncedNotes.Data.Note", b =>
                 {
+                    b.HasOne("SyncedNotes.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SyncedNotes.Data.NoteShare", b =>
+                {
+                    b.HasOne("SyncedNotes.Data.Note", null)
+                        .WithMany()
+                        .HasForeignKey("NoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("SyncedNotes.Data.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")

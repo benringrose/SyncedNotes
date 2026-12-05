@@ -215,6 +215,7 @@
     // ------------------------------------------------------------------ Wiring
     const loaders = {
         security: () => { renderLock(); loadPasskeys(); loadRecovery(); loadProfile(); },
+        sharing: () => SN.shares.loadSettings(),
         integrations: renderIntegrations,
         data: renderData,
     };

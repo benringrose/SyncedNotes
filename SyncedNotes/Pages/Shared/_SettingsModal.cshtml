@@ -12,6 +12,7 @@
                             <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#set-general" type="button" role="tab"><i class="bi bi-sliders"></i>General</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-editor" type="button" role="tab"><i class="bi bi-pencil-square"></i>Editor</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-security" type="button" role="tab" data-settings-tab="security"><i class="bi bi-shield-lock"></i>Security</button>
+                            <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-sharing" type="button" role="tab" data-settings-tab="sharing"><i class="bi bi-globe2"></i>Sharing</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-integrations" type="button" role="tab" data-settings-tab="integrations"><i class="bi bi-plug"></i>Integrations</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-data" type="button" role="tab" data-settings-tab="data"><i class="bi bi-database"></i>Data &amp; sync</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-about" type="button" role="tab"><i class="bi bi-info-circle"></i>About</button>
@@ -171,6 +172,20 @@
                                     <button type="button" class="btn btn-outline-secondary btn-sm" data-cmd="account.signout"><i class="bi bi-box-arrow-right"></i> Sign out</button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" id="btnDeleteAccount"><i class="bi bi-person-x"></i> Delete account…</button>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Sharing -->
+                        <div class="tab-pane fade" id="set-sharing" role="tabpanel" tabindex="0">
+                            <div class="settings-section">
+                                <h3>Shared links</h3>
+                                <p class="desc">
+                                    Read-only links to single notes. Anyone with a link can read that note, without signing in, until the link
+                                    expires or you turn it off. Links pause while their note is in the trash and are deleted with it.
+                                    To share a note, open it and choose <i class="bi bi-share"></i> Share.
+                                </p>
+                                <div class="list-card mb-2" id="shareList"></div>
+                                <button type="button" class="btn btn-outline-danger btn-sm" id="btnRevokeAllShares" hidden><i class="bi bi-x-circle"></i> Turn off all links</button>
                             </div>
                         </div>
 

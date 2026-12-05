@@ -122,11 +122,22 @@ public static class NoteEndpoints
             return ApiProblems.NotFound("Image not found.");
         }
 
-        var headers = context.Response.Headers;
         // Attachments never change once uploaded, so they can be cached forever (privately).
-        headers.CacheControl = "private, max-age=31536000, immutable";
+        return AttachmentFile(context, id, attachment.Data, attachment.ContentType, attachment.FileName,
+            "private, max-age=31536000, immutable");
+    }
+
+    /// <summary>
+    /// Serves an image inline. The sandboxing CSP means that even a file the browser chose to render as a document
+    /// couldn't run script. The ETag lets browsers revalidate with a cheap 304.
+    /// </summary>
+    internal static IResult AttachmentFile(
+        HttpContext context, Guid id, byte[] data, string contentType, string fileName, string cacheControl)
+    {
+        var headers = context.Response.Headers;
+        headers.CacheControl = cacheControl;
         headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
-        headers.ContentDisposition = $"inline; filename=\"{Uri.EscapeDataString(attachment.FileName)}\"";
-        return Results.File(attachment.Data, attachment.ContentType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{id:N}\""));
+        headers.ContentDisposition = $"inline; filename=\"{Uri.EscapeDataString(fileName)}\"";
+        return Results.File(data, contentType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{id:N}\""));
     }
 }
