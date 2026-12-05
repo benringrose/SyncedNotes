@@ -133,6 +133,14 @@
             .find('.bi').attr('class', note.archived ? 'bi bi-archive-fill' : 'bi bi-archive');
         $('[data-archive-label]').text(note.archived ? 'Unarchive' : 'Archive');
 
+        const overdue = SN.reminders.isOverdue(note);
+        $('#btnReminder').toggleClass('active', !!note.remindAt).attr('aria-pressed', !!note.remindAt)
+            .attr('title', note.remindAt ? `Reminder: ${util.formatReminder(note.remindAt)} (Alt+R)` : 'Remind me (Alt+R)')
+            .find('.bi').attr('class', note.remindAt ? 'bi bi-bell-fill' : 'bi bi-bell');
+        $('#reminderChip').prop('hidden', !note.remindAt).toggleClass('overdue', overdue)
+            .attr('title', note.remindAt ? `${overdue ? 'Reminder was due' : 'Reminder'} ${util.formatDateTime(note.remindAt)}` : '')
+            .find('.label').text(note.remindAt ? util.formatReminder(note.remindAt) : '');
+
         $('#noteIconBtn').html(ui.iconHtml(note.icon, 'bi-file-earmark-text'));
         $editor.attr('class', `editor ${note.color ? 'has-color ' + ui.colorClass(note.color) : ''} ${mode === 'preview' ? 'mode-preview' : ''} ${readOnly ? 'read-only' : ''}`.trim());
 
@@ -141,9 +149,16 @@
             banner = `<div class="editor-banner trash"><i class="bi bi-trash3"></i><span>This note is in the trash and will be deleted after 30 days.</span>
                 <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.restore">Restore</button>
                 <button type="button" class="btn btn-sm btn-danger" data-cmd="note.deleteForever">Delete forever</button></span></div>`;
-        } else if (note.archived) {
-            banner = `<div class="editor-banner archive"><i class="bi bi-archive"></i><span>Archived</span>
-                <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.archive">Unarchive</button></span></div>`;
+        } else {
+            if (overdue) {
+                banner += `<div class="editor-banner reminder"><i class="bi bi-bell-fill"></i><span>Reminder · ${esc(util.formatReminder(note.remindAt))}</span>
+                    <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.reminderSnooze">Snooze 1 hour</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-cmd="note.reminderDone"><i class="bi bi-check-lg"></i> Done</button></span></div>`;
+            }
+            if (note.archived) {
+                banner += `<div class="editor-banner archive"><i class="bi bi-archive"></i><span>Archived</span>
+                    <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.archive">Unarchive</button></span></div>`;
+            }
         }
         $('#editorBanner').html(banner);
         $('#noteDates').text(`Created ${util.formatDateTime(note.createdAt)} · Edited ${util.formatRelative(note.updatedAt)}`)

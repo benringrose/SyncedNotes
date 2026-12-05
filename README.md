@@ -31,6 +31,12 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Drop `.md` files to import them, or images into the editor.
 - Search titles, content and tags (`#tag` filters by tag), with matches highlighted.
 
+**Reminders**
+- Set a **reminder** on any note with the bell button or <kbd>Alt</kbd>+<kbd>R</kbd>: pick In 1 hour, This evening, Tomorrow morning or Next week, or choose a date and time.
+- Reminders sync to all your devices. The **Reminders** view lists them in the order they're due, and a reminder that's due is highlighted, with **Snooze 1 hour** and **Done** buttons on the note.
+- **Push notifications**, delivered through the service worker even when the app is closed. The notification's Snooze and Done buttons work offline too.
+- Uses standard Web Push, so there's no third-party account, SDK or API key to set up: the server signs its messages with its own key (VAPID) and encrypts them end to end, so the push service can't read your notes.
+
 **Offline and sync**
 - Works offline from the first visit: a service worker caches the app and IndexedDB stores your notes.
 - Sync runs in the background, including Background Sync once the tab is closed (Chromium browsers).
@@ -93,6 +99,10 @@ Settings live in `appsettings.json` and can be overridden with environment varia
 | `Auth:SessionDays` | `60` | How long a device stays signed in without being used (sliding). |
 | `Passkeys:ServerDomain` | *(request host)* | The WebAuthn relying-party ID. Set this if the app is reachable under several host names. |
 | `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images. |
+| `WebPush:Enabled` | `true` | Sends reminder notifications. When `false`, reminders still sync and show in the open app, but nothing is pushed. |
+| `WebPush:Subject` | *(app's HTTPS address)* | The contact that push services see with each message: a `mailto:` or `https:` URI. Some push services, such as Apple's, require one, so set it if the app isn't served over HTTPS. |
+| `WebPush:PublicKey`, `WebPush:PrivateKey` | *(generated)* | The VAPID key pair, base64url-encoded. When they're not set, a key pair is generated on first start and kept in the database. Set both or neither. Changing the key turns notifications off on every device until it's turned on again. |
+| `WebPush:AllowedHosts` | *(empty)* | Extra push service host names. The server only sends push messages to the push services that browsers use (Google, Mozilla, Microsoft and Apple), so a browser can't point it at another address. |
 
 ## Deploying
 
@@ -105,12 +115,14 @@ dotnet publish SyncedNotes -c Release -o ./publish
   - Pass the original `Host` header through. Caddy does this by default; in nginx, add `proxy_set_header Host $host;`. Passkeys are tied to the domain, and the links that the quick-add API returns use it too.
 - Put `DataDirectory` on persistent storage. Notes, images and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
 - The data-protection keys that protect sign-in cookies are stored in the database, so restarts and redeploys don't sign anyone out.
+- For reminder notifications, the server needs outbound HTTPS access to the push services: `fcm.googleapis.com` (Chrome and other Chromium browsers), `updates.push.services.mozilla.com` (Firefox), `*.notify.windows.com` (Edge on Windows) and `*.push.apple.com` (Safari). Set `WebPush:Enabled=false` to turn notifications off.
 
 ### With Docker and a Cloudflare Tunnel
 
 The [`docker`](docker) folder builds the image straight from this GitHub repository, so it's all a server needs. It runs the app behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), and **the server publishes no ports**:
 
-- The app is on an internal Docker network. Nothing outside the Compose project can connect to it, and it can't connect out.
+- The app is on an internal Docker network. Nothing outside the Compose project can connect to it.
+- The app's only route out is a separate `push` network, which it uses to send reminder notifications to the browsers' push services.
 - The `cloudflared` container is the only other container on that network. It opens an outbound connection to Cloudflare, and Cloudflare sends visitors' requests for `https://DOMAIN` back through it to the app.
 - Cloudflare serves HTTPS, so the server needs no certificate and no open inbound ports.
 
@@ -149,11 +161,12 @@ docker compose pull cloudflared
 docker compose up -d --build
 ```
 
-- **Network access.** The server needs outbound access to Cloudflare on port 7844 (UDP and TCP), and to GitHub and NuGet while it builds. It needs no inbound ports, so your firewall can block everything except what you use to manage the server, such as SSH.
+- **Network access.** The server needs outbound access to Cloudflare on port 7844 (UDP and TCP), to the push services on port 443 (see [Deploying](#deploying)), and to GitHub and NuGet while it builds. It needs no inbound ports, so your firewall can block everything except what you use to manage the server, such as SSH.
 - **Keep the app's port unpublished.** The app trusts the `X-Forwarded-For` and `X-Forwarded-Proto` headers that Cloudflare sets. That's how it sees each visitor's address for the sign-in rate limits, and that they used HTTPS, which passkeys require. It's safe only because nothing but `cloudflared` can reach the app. Don't add `ports:` to the `syncednotes` service, because anyone who connected directly could set those headers themselves.
 - **Only the server can reach the app directly.** Like any Docker network, the internal network is reachable from the server itself, at the container's own address, but not from other machines or other containers.
 - **Moving from the earlier Caddy setup?** Keep the same `DOMAIN`, so existing passkeys keep working. Delete the domain's DNS record that pointed at the server before you add the route. Then run `docker compose up -d --build --remove-orphans` once, which removes the old Caddy container. You can then close ports 80 and 443.
 - The GitHub token reaches the build only as BuildKit's `GIT_AUTH_TOKEN` secret, so it's never stored in the image, its layers or its history. If the build can't fetch the repository, check the token first. Some older Docker Compose releases didn't pass `.env` values to build secrets, so if the token is right, update Compose or set it in the shell with `export GIT_PAT=…`.
+- **Notifications off.** To turn off reminder notifications, set `NOTIFICATIONS=false` in `.env`. You can then also remove `- push` from the `syncednotes` service's networks in `docker-compose.yml`, so the app has no route out at all.
 - Both containers run as non-root users, on read-only file systems, without Linux capabilities. The app's database is in the `syncednotes_data` volume, so it survives rebuilds and updates.
 - To back up, stop the app for a moment and archive the volume:
 
@@ -199,6 +212,7 @@ Either way, this prints a fresh set of recovery codes. Sign in at `/Account/Reco
 | Save and sync now | <kbd>Ctrl</kbd>+<kbd>S</kbd> |
 | Edit / split / preview | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
 | Pin, archive, trash | <kbd>Alt</kbd>+<kbd>P</kbd>, <kbd>Alt</kbd>+<kbd>A</kbd>, <kbd>Alt</kbd>+<kbd>Delete</kbd> |
+| Remind me about the note | <kbd>Alt</kbd>+<kbd>R</kbd> |
 | Next / previous note | <kbd>Alt</kbd>+<kbd>↓</kbd> / <kbd>Alt</kbd>+<kbd>↑</kbd> |
 | List or cards, theme | <kbd>Alt</kbd>+<kbd>V</kbd>, <kbd>Alt</kbd>+<kbd>T</kbd> |
 | Sidebar, focus mode | <kbd>Ctrl</kbd>+<kbd>\\</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> |
@@ -217,6 +231,16 @@ Every change is written to the device first (IndexedDB) and marked as pending. C
 How changes from two devices are combined:
 - If two devices change **different things** in the same note (for example, one pins it while the other edits its text), both changes are kept.
 - If both devices change the **text**, the version that synced first stays. The other is saved as *"Title (conflicted copy …)"*, and you get a toast with a link to it.
+
+### Reminders and notifications
+
+- **Setting a reminder.** Open a note and select the bell button, press <kbd>Alt</kbd>+<kbd>R</kbd>, or right-click a note in the list and select **Remind me…**. Choose a preset or a date and time. The note then shows the reminder next to its binder, and the bell turns orange. Select the bell again to change or remove the reminder. Setting, changing and removing a reminder can be undone, like other note actions.
+- **When it's due.** Every device where notifications are on shows a notification, even if SyncedNotes is closed. Select it to open the note, or select **Snooze 1 hour** or **Done**. In the app, a due reminder is highlighted in the list and has a banner on the note with the same two buttons. **Done** removes the reminder. The Reminders view keeps every note with a reminder, including archived notes, until you remove it.
+- **Turning on notifications.** Notifications are turned on separately on each device and browser, under **Settings → Notifications**, or from the prompt after you set your first reminder. The browser asks for permission. **Send a test** checks that they arrive, and the device list shows every device that gets your notifications, where you can remove one. Signing out turns notifications off on that device.
+- **iPhone and iPad.** Safari only allows notifications from web apps on the Home Screen (iOS 16.4 or later). Select **Share → Add to Home Screen**, open SyncedNotes from there, and then turn notifications on.
+- **Without notifications.** If notifications aren't on, the app shows an alert when a reminder comes due while it's open.
+- **Privacy.** Notifications show the note's title and the start of its text. While the **app lock** is on, they show only "Reminder", without the note's title or text and without the Snooze and Done buttons, so the lock can't be bypassed from a notification. A notification for an account that isn't the one signed in on the device is shown the same way.
+- **If the server was offline.** A reminder that's missed while the server is down is sent when it comes back, as long as that's within 24 hours. Older ones aren't sent, but they still show as due in the app.
 
 ### App lock
 
@@ -242,14 +266,16 @@ SyncedNotes/
   Program.cs              Composition root: EF Core/SQLite, Identity + passkeys, cookies, rate limits, pipeline
   Data/                   Entities, AppDbContext, EF Core migrations
   Auth/                   Passkey sign-in, app-lock claim, recovery codes, API tokens, registration policy
-  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments, export, quick API
+  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments, export, quick API, push devices
   Sync/                   Sync protocol models, merge rules (SyncService), validation
+  Reminders/              Background service that sends due reminders
+  WebPush/                Web Push: message encryption (RFC 8291), VAPID (RFC 8292), push service allowlist, sender
   Services/               Seeding, export (.zip), cleanup job, service-worker generator
   Infrastructure/         CSRF/lock filters, security headers, quick-add link guard
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, PWA
+  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, reminders, PWA
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
@@ -276,9 +302,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images, export, API tokens, CSRF and rate limits, and checks that one account can't see another's notes.
+`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images, export, API tokens, CSRF and rate limits, reminders and Web Push, and checks that one account can't see another's notes. The Web Push tests use a fake push service and decrypt every message the way a browser would.
 
-End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator.
+End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator. Push messages are delivered to the service worker through the Chrome DevTools Protocol.
 
 1. Start a server with registration open and an empty data folder:
 

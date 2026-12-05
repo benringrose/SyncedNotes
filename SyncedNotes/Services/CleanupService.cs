@@ -64,6 +64,8 @@ public sealed partial class CleanupService(IServiceScopeFactory scopes, TimeProv
                     note.Title = "";
                     note.Content = "";
                     note.Tags = [];
+                    note.RemindAt = null;
+                    note.ReminderSentAt = null;
                     note.UpdatedAt = now;
                     note.Rev = ++state.Seq;
                 }

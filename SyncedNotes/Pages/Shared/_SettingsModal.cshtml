@@ -11,6 +11,7 @@
                         <div class="nav flex-column nav-pills" role="tablist" aria-orientation="vertical">
                             <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#set-general" type="button" role="tab"><i class="bi bi-sliders"></i>General</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-editor" type="button" role="tab"><i class="bi bi-pencil-square"></i>Editor</button>
+                            <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-notifications" type="button" role="tab" data-settings-tab="notifications"><i class="bi bi-bell"></i>Notifications</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-security" type="button" role="tab" data-settings-tab="security"><i class="bi bi-shield-lock"></i>Security</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-integrations" type="button" role="tab" data-settings-tab="integrations"><i class="bi bi-plug"></i>Integrations</button>
                             <button class="nav-link" data-bs-toggle="pill" data-bs-target="#set-data" type="button" role="tab" data-settings-tab="data"><i class="bi bi-database"></i>Data &amp; sync</button>
@@ -171,6 +172,29 @@
                                     <button type="button" class="btn btn-outline-secondary btn-sm" data-cmd="account.signout"><i class="bi bi-box-arrow-right"></i> Sign out</button>
                                     <button type="button" class="btn btn-outline-danger btn-sm" id="btnDeleteAccount"><i class="bi bi-person-x"></i> Delete account…</button>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Notifications -->
+                        <div class="tab-pane fade" id="set-notifications" role="tabpanel" tabindex="0">
+                            <div class="settings-section">
+                                <h3>Reminder notifications</h3>
+                                <p class="desc">Set a reminder on any note with the <i class="bi bi-bell"></i> button. When it's due, every device with notifications turned on is alerted, even when SyncedNotes is closed.</p>
+                                <div class="list-card mb-2">
+                                    <div class="list-card-row">
+                                        <i class="bi bi-bell fs-5 text-body-secondary" id="pushStateIcon"></i>
+                                        <div class="grow"><div>This device</div><div class="sub" id="pushStateText">Checking…</div></div>
+                                        <button type="button" class="btn btn-sm btn-primary text-nowrap" id="btnPushEnable" hidden>Turn on</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="btnPushTest" hidden>Send a test</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger text-nowrap" id="btnPushDisable" hidden>Turn off</button>
+                                    </div>
+                                </div>
+                                <p class="small text-body-secondary mb-0">When the app lock is on, notifications don't show the note's title or text.</p>
+                            </div>
+                            <div class="settings-section">
+                                <h3>Devices</h3>
+                                <p class="desc">Devices that receive reminder notifications for your account.</p>
+                                <div class="list-card" id="pushDeviceList"></div>
                             </div>
                         </div>
 

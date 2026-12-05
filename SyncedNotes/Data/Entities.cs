@@ -49,6 +49,14 @@ public class Note
     public long? TrashedAt { get; set; }
     /// <summary>Manual (drag &amp; drop) ordering key; lower sorts first.</summary>
     public double SortOrder { get; set; }
+    /// <summary>When to remind the user about this note (null = no reminder). Synced like any other field.</summary>
+    public long? RemindAt { get; set; }
+    /// <summary>
+    /// Server-only: when the reminder for the current <see cref="RemindAt"/> was handled (notified or skipped).
+    /// Cleared whenever <see cref="RemindAt"/> changes, which arms the reminder again. Never sent to clients and
+    /// never bumps <see cref="Rev"/>.
+    /// </summary>
+    public long? ReminderSentAt { get; set; }
     public long CreatedAt { get; set; }
     /// <summary>Last time the title or content was modified.</summary>
     public long UpdatedAt { get; set; }
@@ -99,6 +107,37 @@ public class ApiToken
     public string Prefix { get; set; } = "";
     public long CreatedAt { get; set; }
     public long? LastUsedAt { get; set; }
+}
+
+/// <summary>
+/// A browser that receives reminder notifications through Web Push (one per device and browser profile).
+/// The endpoint and keys come from the browser's <c>PushSubscription</c>.
+/// </summary>
+public class PushSubscription
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    /// <summary>The push service URL. It works like a capability, so it is never sent back to clients.</summary>
+    public string Endpoint { get; set; } = "";
+    /// <summary>The browser's P-256 public key (65-byte uncompressed point, base64url).</summary>
+    public string P256dh { get; set; } = "";
+    /// <summary>The browser's 16-byte authentication secret (base64url).</summary>
+    public string Auth { get; set; } = "";
+    /// <summary>A label for the device, such as "Chrome on Windows".</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The app's origin when the device subscribed; the default VAPID contact (sub) for its messages.</summary>
+    public string? Origin { get; set; }
+    public long CreatedAt { get; set; }
+    public long? LastSuccessAt { get; set; }
+    /// <summary>Consecutive failed deliveries; the subscription is removed after too many.</summary>
+    public int FailureCount { get; set; }
+}
+
+/// <summary>Server-wide values generated once and kept in the database, such as the VAPID key pair.</summary>
+public class ServerSetting
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
 }
 
 /// <summary>One-time account recovery code (hashed), used when no passkey is available.</summary>

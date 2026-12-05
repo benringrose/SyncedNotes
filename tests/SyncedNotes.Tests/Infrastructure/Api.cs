@@ -119,6 +119,7 @@ public static class Api
         Archived = seen.Archived,
         TrashedAt = seen.TrashedAt,
         SortOrder = seen.SortOrder,
+        RemindAt = seen.RemindAt,
         CreatedAt = seen.CreatedAt,
         UpdatedAt = NowMs(),
     };

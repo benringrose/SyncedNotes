@@ -15,7 +15,17 @@ const userName = `e2e-${Date.now()}`;
 let browser, context, page;
 const pageErrors = [];
 
-const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+const shot = async (name) => {
+  if (!SHOTS) return;
+  // Let fades and slides (modals, toasts) finish so the picture shows the settled screen.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations()
+      .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+      .map((a) => a.finished.catch(() => {}))),
+    new Promise((resolve) => setTimeout(resolve, 2000))
+  ]));
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
 const noteTitles = () => page.$$eval('#noteList [data-id]', (els) => els.map((e) => e.querySelector('.ni-title, .nc-title').textContent));
 const storeNotes = () => page.evaluate(() => Array.from(SN.store.state.notes.values()).filter((n) => !n.deleted));
 const serverNotes = () => page.evaluate(async () => (await (await fetch('/api/sync?since=0', { headers: { 'X-SyncedNotes': '1' } })).json()).notes);
@@ -45,7 +55,8 @@ async function dragTo(source, target, opts = {}) {
 }
 
 before(async () => {
-  browser = await chromium.launch();
+  // The full Chromium in new headless mode: the default headless shell has no notifications (used by reminders).
+  browser = await chromium.launch({ channel: 'chromium' });
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   page = await context.newPage();
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -286,6 +297,166 @@ test('works offline after a reload and syncs when back online', async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await waitForSynced();
   assert.ok((await serverNotes()).some((n) => n.title === 'Offline thought'));
+});
+
+// ------------------------------------------------------------------ Reminders
+const pad = (n) => String(n).padStart(2, '0');
+const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const noteByTitle = async (title) => (await storeNotes()).find((n) => n.title === title);
+
+async function serviceWorker() {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  return context.serviceWorkers().find((w) => w.url().startsWith(BASE)) || context.waitForEvent('serviceworker');
+}
+
+/** Delivers a push message straight to the service worker, as the browser does when its push service forwards one. */
+async function deliverPush(sw, payload) {
+  await sw.evaluate(async () => (await self.registration.getNotifications()).forEach((n) => n.close()));
+  const cdp = await context.newCDPSession(page);
+  const registrationId = new Promise((resolve) => {
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+      const r = registrations.find((x) => x.scopeURL.startsWith(BASE) && !x.isDeleted);
+      if (r) resolve(r.registrationId);
+    });
+  });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(BASE).origin, registrationId: await registrationId, data: JSON.stringify(payload) });
+  await cdp.detach();
+}
+
+async function notificationFor(sw, tag) {
+  for (let i = 0; i < 100; i++) {
+    const found = await sw.evaluate(async (t) => (await self.registration.getNotifications({ tag: t }))
+      .map((n) => ({ title: n.title, body: n.body, actions: n.actions.map((a) => a.action), data: n.data, requireInteraction: n.requireInteraction })), tag);
+    if (found.length) return found[found.length - 1];
+    await page.waitForTimeout(50);
+  }
+  assert.fail(`No notification with tag ${tag} was shown.`);
+}
+
+test('sets a reminder on a note and lists it under Reminders', async () => {
+  await page.click('#navViews [data-view="all"]');
+  await newNote('Call the bank', 'Ask about the **mortgage** rate');
+  await page.click('#btnReminder');
+  await page.waitForSelector('#reminderModal.show');
+  assert.equal(await page.locator('#reminderPresets .reminder-preset').count() >= 3, true);
+  await shot('reminder-dialog');
+
+  // A time in the past is refused.
+  const yesterday = new Date(Date.now() - 86400e3);
+  await page.fill('#reminderDate', localDate(yesterday));
+  await page.fill('#reminderTime', '09:00');
+  await page.click('#reminderSave');
+  assert.equal(await page.textContent('#reminderError'), 'Choose a time in the future.');
+
+  const tomorrow = new Date(Date.now() + 86400e3);
+  await page.fill('#reminderDate', localDate(tomorrow));
+  await page.fill('#reminderTime', '10:30');
+  await page.click('#reminderSave');
+  await page.waitForSelector('#reminderModal', { state: 'hidden' });
+  const expected = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 10, 30).getTime();
+
+  assert.match(await page.textContent('#reminderChip .label'), /^Tomorrow, /);
+  assert.equal(await page.getAttribute('#btnReminder', 'aria-pressed'), 'true');
+  const note = await noteByTitle('Call the bank');
+  assert.equal(note.remindAt, expected);
+  assert.match(await page.textContent(`#noteList [data-id="${note.id}"] .reminder-chip`), /Tomorrow/);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt, expected);
+
+  await page.click('#navViews [data-view="reminders"]');
+  await page.waitForFunction(() => location.hash.startsWith('#/reminders'));
+  assert.deepEqual(await noteTitles(), ['Call the bank']);
+  assert.equal(await page.textContent('#navViews [data-view="reminders"] .count'), '1');
+  await shot('reminders-view');
+});
+
+test('shows reminder notifications from push messages, and Snooze and Done update the note', async () => {
+  await context.grantPermissions(['notifications'], { origin: new URL(BASE).origin });
+  const sw = await serviceWorker();
+  const note = await noteByTitle('Call the bank');
+  const userId = await page.evaluate(() => SN.app.session().userId);
+  const tag = `sn-reminder-${note.id}`;
+
+  await deliverPush(sw, { type: 'reminder', userId, noteId: note.id, remindAt: note.remindAt, title: 'Call the bank', body: 'Ask about the mortgage rate' });
+  const shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Call the bank');
+  assert.match(shown.body, /Tomorrow, .* · Ask about the mortgage rate$/);
+  assert.deepEqual(shown.actions, ['snooze', 'done']);
+  assert.equal(shown.requireInteraction, true);
+  assert.equal(shown.data.noteId, note.id);
+
+  // Snooze: an hour from now, saved on this device and synced.
+  const before = Date.now();
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, Date.now() + 3600e3), { id: note.id, at: note.remindAt });
+  await page.waitForFunction((id) => SN.store.getNote(id).remindAt < Date.now() + 2 * 3600e3, note.id);
+  const snoozed = (await noteByTitle('Call the bank')).remindAt;
+  assert.ok(snoozed >= before + 3600e3 && snoozed <= Date.now() + 3600e3);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt, snoozed);
+
+  // A notification for a time that has since changed does nothing.
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, null), { id: note.id, at: note.remindAt });
+  assert.equal((await noteByTitle('Call the bank')).remindAt, snoozed);
+
+  // Done clears it.
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, null), { id: note.id, at: snoozed });
+  await page.waitForFunction((id) => !SN.store.getNote(id).remindAt, note.id);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt ?? null, null);
+
+  // Clicking the notification opens the note in the open window.
+  await page.click('#navViews [data-view="all"]');
+  await page.evaluate(() => SN.app.closeNote());
+  await sw.evaluate((id) => openApp(`/#/note/${id}`), note.id);
+  await page.waitForFunction((id) => SN.editor.currentId() === id, note.id);
+});
+
+test('reminder notifications hide the note when it is private or for another account', async () => {
+  const sw = await serviceWorker();
+  const note = await noteByTitle('Call the bank');
+  const userId = await page.evaluate(() => SN.app.session().userId);
+  const tag = `sn-reminder-${note.id}`;
+
+  await deliverPush(sw, { type: 'reminder', userId, noteId: note.id, remindAt: Date.now(), private: true });
+  let shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Reminder');
+  assert.match(shown.body, /Open SyncedNotes to see it\.$/);
+  assert.deepEqual(shown.actions, []);
+
+  await deliverPush(sw, { type: 'reminder', userId: 'someone-else', noteId: note.id, remindAt: Date.now(), title: 'Their secret', body: 'Not for you' });
+  shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Reminder');
+  assert.doesNotMatch(shown.body, /secret|Not for you/);
+  assert.equal(shown.data.noteId, null);
+});
+
+test('notification settings and the in-app alert when this device has no push subscription', async () => {
+  const info = await page.evaluate(() => SN.ui.api('GET', '/api/push'));
+  assert.equal(info.enabled, true);
+  assert.match(info.publicKey, /^[A-Za-z0-9_-]{87}$/);
+
+  await page.evaluate(() => SN.settings.open('notifications'));
+  await page.waitForSelector('#settingsModal.show #set-notifications.active');
+  await page.waitForFunction(() => document.getElementById('pushStateText').textContent !== 'Checking…');
+  assert.equal(await page.textContent('#pushStateText'), 'Notifications are off on this device.');
+  await page.waitForSelector('#btnPushEnable', { state: 'visible' });
+  assert.equal(await page.isHidden('#btnPushDisable'), true);
+  assert.match(await page.textContent('#pushDeviceList'), /No devices get notifications yet/);
+  await shot('settings-notifications');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settingsModal', { state: 'hidden' });
+
+  // Without notifications here, the open app announces a reminder when it comes due.
+  const note = await noteByTitle('Call the bank');
+  await page.evaluate((id) => SN.store.updateNote(id, { remindAt: Date.now() + 1500 }), note.id);
+  await page.waitForSelector('.sn-toast:has-text("Reminder: Call the bank")', { timeout: 25000 });
+  await page.waitForSelector('#editorBanner .editor-banner.reminder');
+  await shot('reminder-due');
+  assert.equal(await page.getAttribute('#reminderChip', 'class'), 'btn-chip reminder-chip overdue');
+  await page.click('#editorBanner [data-cmd="note.reminderDone"]');
+  await page.waitForFunction((id) => !SN.store.getNote(id).remindAt, note.id);
+  assert.equal(await page.isHidden('#reminderChip'), true);
 });
 
 test('quick-add links save instantly for the user but ask when opened from another site', async () => {
