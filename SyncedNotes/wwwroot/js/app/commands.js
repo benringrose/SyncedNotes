@@ -394,7 +394,8 @@
     const EDITOR_KEYS = [
         ['Bold', 'Ctrl+B'], ['Italic', 'Ctrl+I'], ['Strikethrough', 'Ctrl+Shift+X'], ['Inline code', 'Ctrl+`'],
         ['Link', 'Ctrl+K'], ['Numbered list', 'Ctrl+Shift+7'], ['Bulleted list', 'Ctrl+Shift+8'], ['Checklist', 'Ctrl+Shift+9'],
-        ['Undo / redo', 'Ctrl+Z / Ctrl+Y'], ['Indent / outdent', 'Tab / Shift+Tab'], ['Leave the editor', 'Esc'],
+        ['Undo / redo', 'Ctrl+Z / Ctrl+Y'], ['Indent / outdent', 'Tab / Shift+Tab'],
+        ['Insert menu: table, code, checklist, date…', '/'], ['Leave the editor', 'Esc'],
     ];
     // Shown after Find (Ctrl+F) and Find and replace (Ctrl+H), which are registered commands.
     const FIND_KEYS = [

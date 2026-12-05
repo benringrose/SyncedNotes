@@ -430,6 +430,7 @@
 
         SN.editor.init();
         SN.find.init();
+        SN.slash.init();
         SN.list.init();
         SN.sidebar.init();
         SN.commands.init();
