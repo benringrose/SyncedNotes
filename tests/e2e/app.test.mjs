@@ -250,6 +250,61 @@ test('pastes images as attachments that upload and render', async () => {
   assert.equal(await page.locator('#notePreview img').count(), 1);
 });
 
+test('narrows searches with phrases, binder:, is:pinned, has:image and dates', async () => {
+  const search = async (q) => { await page.fill('#searchInput', q); await page.waitForTimeout(350); return noteTitles(); };
+  const listed = (notes) => notes.filter((n) => !n.archived && !n.trashedAt).map((n) => n.title).sort();
+
+  assert.deepEqual(await search('has:image'), ['Diagram']);
+  assert.deepEqual(await search('binder:sport'), ['Gym plan']);
+  assert.deepEqual(await search('BINDER:Sport #health "leg day"'), ['Gym plan']);
+  assert.deepEqual(await search('"day leg"'), []);
+  assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), []);
+  await search('"leg day"');
+  assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), ['Leg day'], 'the phrase is highlighted as one match');
+
+  await page.evaluate(() => SN.store.updateNote(Array.from(SN.store.state.notes.values()).find((n) => n.title === 'Diagram').id, { pinned: true }));
+  const pinned = listed((await storeNotes()).filter((n) => n.pinned));
+  assert.ok(pinned.includes('Diagram') && pinned.includes('Welcome to SyncedNotes'));
+  assert.deepEqual((await search('is:pinned')).sort(), pinned);
+  assert.deepEqual(await search('is:pinned has:image'), ['Diagram']);
+
+  // Every note here was created today.
+  const all = listed(await storeNotes());
+  assert.deepEqual((await search('created:today')).sort(), all);
+  assert.deepEqual((await search(`updated:>=${new Date().getFullYear()} updated:1h`)).sort(), all);
+  assert.deepEqual(await search('created:<2000-01-01'), []);
+  assert.deepEqual(await search('updated:yesterday'), []);
+
+  // Filters that can't be read match nothing and say why.
+  await search('binder:garden');
+  assert.match(await page.textContent('#listEmpty'), /There's no binder called “garden”/);
+  await search('created:2026-02-30');
+  assert.match(await page.textContent('#listEmpty'), /Can't read the date in “created:2026-02-30”/);
+
+  // The filter menu adds operators to the search and puts the caret where you type next.
+  await search('gym');
+  await page.click('#btnSearchFilters');
+  await page.waitForSelector('#searchFilterMenu.show');
+  await shot('search-filters');
+  await page.click('#searchFilterMenu .dropdown-item:has-text("exact phrase")');
+  await page.keyboard.type('leg');
+  assert.equal(await page.inputValue('#searchInput'), 'gym "leg"');
+  await page.click('#btnSearchFilters');
+  await page.click('#searchFilterMenu [data-search-insert="has:image"]');
+  assert.equal(await page.inputValue('#searchInput'), 'gym "leg" has:image');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput');
+  await page.waitForTimeout(350);
+  assert.deepEqual(await noteTitles(), []);
+
+  // Search links use the same language.
+  await page.goto(`${BASE}/?q=${encodeURIComponent('binder:"sport" gym')}`);
+  await page.waitForSelector('#app:not([hidden])');
+  assert.equal(await page.inputValue('#searchInput'), 'binder:"sport" gym');
+  assert.deepEqual(await noteTitles(), ['Gym plan']);
+  await page.fill('#searchInput', '');
+  await page.keyboard.press('Escape');
+});
+
 test('app lock is enforced by the server and unlocks with PIN or passkey', async () => {
   await page.evaluate(() => SN.ui.api('PUT', '/api/account/app-lock', { enabled: true, timeoutMinutes: 5, lockOnLaunch: false }));
   await page.evaluate(() => SN.ui.api('PUT', '/api/account/app-lock/pin', { pin: '482915' }));
