@@ -9,13 +9,12 @@
     let drag = null;
 
     // ------------------------------------------------------------------ HTML
-    function searchWords() {
-        return String(store.state.search || '').toLowerCase().split(/\s+/).filter((w) => w && !w.startsWith('#'));
-    }
-
+    // `words` are the search's lower-case words and quoted phrases (store.visibleNotes().query.terms).
     function highlight(text, words) {
         if (!words.length) return esc(text);
-        const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+        // Longest first, so a phrase wins over a word inside it.
+        const alternatives = words.slice().sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const re = new RegExp(`(${alternatives.join('|')})`, 'gi');
         return String(text).split(re).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
     }
 
@@ -24,7 +23,7 @@
     const memo = new Map();
     function derived(n, words) {
         const content = n.content || '';
-        const key = `${n.updatedAt}|${content.length}|${words.join(' ')}`;
+        const key = `${n.updatedAt}|${content.length}|${words.join('\u0001')}`;
         const hit = memo.get(n.id);
         if (hit && hit.key === key) return hit;
         let snippet;
@@ -44,8 +43,8 @@
 
     const snippetText = (n, words) => derived(n, words).snippet;
 
-    function firstImage(n) {
-        const image = derived(n, searchWords()).image;
+    function firstImage(n, words) {
+        const image = derived(n, words).image;
         if (!image) return null;
         if (image.startsWith('/attachments/')) return SN.attachments.localUrl(image.split('/').pop()) || image;
         return image;
@@ -58,8 +57,7 @@
         return { ms: n.updatedAt, label: 'Edited' };
     }
 
-    function itemHtml(n, grid) {
-        const words = searchWords();
+    function itemHtml(n, grid, words) {
         const selected = n.id === store.state.selectedId;
         const binder = n.binderId && store.state.view.type !== 'binder' ? store.getBinder(n.binderId) : null;
         const colorCls = n.color ? ` has-color ${ui.colorClass(n.color)}` : '';
@@ -73,7 +71,7 @@
         const showSnippet = store.state.prefs.showSnippets !== false;
 
         if (grid) {
-            const img = firstImage(n);
+            const img = firstImage(n, words);
             return `<div class="note-card${colorCls}${selected ? ' selected' : ''}" ${common}>
                 <div class="nc-head"><span class="nc-icon">${ui.iconHtml(n.icon)}</span><div class="nc-title">${highlight(title, words)}</div>${n.pinned ? '<i class="bi bi-pin-angle-fill nc-pin" title="Pinned"></i>' : ''}</div>
                 <div class="nc-body${img ? ' has-image' : ''}">${highlight(snippetText(n, words), words)}</div>
@@ -97,9 +95,9 @@
     }
 
     /** Keyed reconciliation: only rebuilds items whose HTML changed and moves the rest. */
-    function renderGroup(container, notes, grid) {
+    function renderGroup(container, notes, grid, words) {
         notes.forEach((n, i) => {
-            const html = itemHtml(n, grid);
+            const html = itemHtml(n, grid, words);
             let entry = cache.get(n.id);
             if (!entry || entry.html !== html) {
                 const el = elementFrom(html);
@@ -114,9 +112,12 @@
     }
 
     // ------------------------------------------------------------------ Empty states & banners
-    function emptyHtml() {
+    function emptyHtml(query) {
         const { view, search } = store.state;
-        if (search) return `<i class="bi bi-search"></i><h2>No matching notes</h2><p>Nothing matches “${esc(search)}”.</p>`;
+        if (search) {
+            const problem = query.errors.length ? `<p class="search-problem"><i class="bi bi-exclamation-circle"></i> ${esc(query.errors[0])}</p>` : '';
+            return `<i class="bi bi-search"></i><h2>No matching notes</h2><p>Nothing matches “${esc(search)}”.</p>${problem}`;
+        }
         const newBtn = '<button type="button" class="btn btn-primary btn-sm mt-2" data-cmd="note.new"><i class="bi bi-plus-lg"></i> New note</button>';
         switch (view.type) {
             case 'pinned': return '<i class="bi bi-pin-angle"></i><h2>No pinned notes</h2><p>Pin important notes to keep them at the top.</p>';
@@ -152,12 +153,12 @@
         const grid = store.state.prefs.viewMode === 'grid';
         listEl.classList.toggle('grid', grid);
         document.body.dataset.viewMode = grid ? 'grid' : 'list';
-        const { pinned, others, total } = store.visibleNotes();
+        const { pinned, others, total, query } = store.visibleNotes();
         secPinned.hidden = !pinned.length;
         labelOthers.hidden = !pinned.length || !others.length;
-        renderGroup(grpPinned, pinned, grid);
-        renderGroup(grpOthers, others, grid);
-        $('#listEmpty').prop('hidden', total > 0).html(total ? '' : emptyHtml());
+        renderGroup(grpPinned, pinned, grid, query.terms);
+        renderGroup(grpOthers, others, grid, query.terms);
+        $('#listEmpty').prop('hidden', total > 0).html(total ? '' : emptyHtml(query));
         $('#listBanner').html(bannerHtml(total));
         configureSortables();
         if (SN.sidebar) SN.sidebar.renderTitle(total);
