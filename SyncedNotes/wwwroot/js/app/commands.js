@@ -232,7 +232,13 @@
             { label: 'Colour & icon…', icon: 'bi-palette', action: () => actions.style(ids) },
             { label: 'Add tag…', icon: 'bi-tag', action: async () => { const t = await ui.prompt({ title: 'Add tag', label: 'Tag', placeholder: 'e.g. ideas', okText: 'Add' }); if (t) actions.addTag(ids, t); } },
             { label: 'Duplicate', icon: 'bi-copy', action: () => actions.duplicate(id) },
-            { label: 'Download as Markdown', icon: 'bi-filetype-md', action: () => exportNote(id) },
+            {
+                label: 'Export', icon: 'bi-box-arrow-up', submenu: [
+                    { label: 'Markdown (.md)', icon: 'bi-filetype-md', action: () => exportNote(id) },
+                    { label: 'HTML (.html)', icon: 'bi-filetype-html', action: () => SN.exporter.html({ noteId: id }) },
+                    { label: 'PDF…', icon: 'bi-filetype-pdf', action: () => SN.exporter.pdf({ noteId: id }) },
+                ],
+            },
             { label: 'Copy link', icon: 'bi-link-45deg', action: () => copyLink(id) },
             '-',
             { label: n.archived ? 'Unarchive' : 'Archive', icon: 'bi-archive', shortcut: `${APP_MOD}+A`, action: () => actions.archive(ids) },
@@ -247,6 +253,12 @@
             { header: b.name },
             { label: 'New note in binder', icon: 'bi-plus-lg', action: async () => { SN.app.go({ type: 'binder', id }); run('note.new'); } },
             { label: 'Edit binder…', icon: 'bi-pencil', action: () => editBinder(id) },
+            {
+                label: 'Export binder', icon: 'bi-box-arrow-up', submenu: [
+                    { label: 'HTML (.html)', icon: 'bi-filetype-html', action: () => SN.exporter.html({ binderId: id }) },
+                    { label: 'PDF…', icon: 'bi-filetype-pdf', action: () => SN.exporter.pdf({ binderId: id }) },
+                ],
+            },
             '-',
             { label: 'Delete binder…', icon: 'bi-trash3', danger: true, action: () => deleteBinder(id) },
         ]);
@@ -293,13 +305,6 @@
         ui.modal('infoModal').show();
     }
 
-    function printNote() {
-        const previous = SN.editor.mode();
-        if (previous === 'edit') SN.editor.setMode('split');
-        window.addEventListener('afterprint', () => SN.editor.setMode(previous), { once: true });
-        setTimeout(() => window.print(), 50);
-    }
-
     async function signOut() {
         await SN.editor.flush();
         let pending = await SN.sync.pendingCount();
@@ -324,6 +329,7 @@
 
     // ------------------------------------------------------------------ Registry
     const noteOpen = () => !!currentNote();
+    const binderView = () => store.state.view.type === 'binder';
     const sortCmd = (sort, title) => ({ id: `sort.${sort}`, group: 'View', title: `Sort by ${title}`, icon: 'bi-sort-down', run: () => store.setPrefs({ sort }) });
     const goCmd = (type, title, icon) => ({ id: `go.${type}`, group: 'Go to', title: `Go to ${title}`, icon, run: () => SN.app.go({ type }) });
 
@@ -337,9 +343,11 @@
         { id: 'note.style', group: 'Notes', title: 'Change note colour & icon', icon: 'bi-palette', when: hasTarget, run: (c) => actions.style(targetIds(c)) },
         { id: 'note.duplicate', group: 'Notes', title: 'Duplicate note', icon: 'bi-copy', when: hasTarget, run: (c) => actions.duplicate(targetIds(c)[0]) },
         { id: 'note.export', group: 'Notes', title: 'Download note as Markdown', icon: 'bi-filetype-md', when: hasTarget, run: (c) => exportNote(targetIds(c)[0]) },
+        { id: 'note.exportHtml', group: 'Notes', title: 'Download note as HTML', icon: 'bi-filetype-html', when: hasTarget, run: (c) => SN.exporter.html({ noteId: targetIds(c)[0] }) },
+        { id: 'note.exportPdf', group: 'Notes', title: 'Export note as PDF', icon: 'bi-filetype-pdf', when: hasTarget, run: (c) => SN.exporter.pdf({ noteId: targetIds(c)[0] }) },
         { id: 'note.copyMarkdown', group: 'Notes', title: 'Copy note as Markdown', icon: 'bi-clipboard', when: noteOpen, run: async () => { if (await ui.copyText(currentNote().content || '')) ui.toast('Markdown copied', { type: 'success', timeout: 2000 }); } },
         { id: 'note.copyLink', group: 'Notes', title: 'Copy link to note', icon: 'bi-link-45deg', when: hasTarget, run: (c) => copyLink(targetIds(c)[0]) },
-        { id: 'note.print', group: 'Notes', title: 'Print note', icon: 'bi-printer', when: noteOpen, run: printNote },
+        { id: 'note.print', group: 'Notes', title: 'Print note', icon: 'bi-printer', when: noteOpen, run: () => SN.exporter.print({ noteId: currentNote().id }) },
         { id: 'note.info', group: 'Notes', title: 'Note info', icon: 'bi-info-circle', when: noteOpen, run: () => showInfo(currentNote().id) },
         { id: 'note.close', group: 'Notes', title: 'Close note', icon: 'bi-x-lg', when: noteOpen, run: () => SN.app.closeNote() },
         { id: 'note.next', group: 'Notes', title: 'Next note', icon: 'bi-arrow-down', keys: `${APP_MOD}+↓`, run: () => SN.app.stepNote(1) },
@@ -352,8 +360,10 @@
         { id: 'actions.redo', group: 'Notes', title: 'Redo note action', icon: 'bi-arrow-clockwise', keys: 'Ctrl+Y', run: redoAction },
 
         { id: 'binder.new', group: 'Binders', title: 'New binder', icon: 'bi-folder-plus', run: (c) => newBinder(c) },
-        { id: 'binder.edit', group: 'Binders', title: 'Edit current binder', icon: 'bi-pencil', when: () => store.state.view.type === 'binder', run: () => editBinder(store.state.view.id) },
-        { id: 'binder.delete', group: 'Binders', title: 'Delete current binder', icon: 'bi-trash3', when: () => store.state.view.type === 'binder', run: () => deleteBinder(store.state.view.id) },
+        { id: 'binder.edit', group: 'Binders', title: 'Edit current binder', icon: 'bi-pencil', when: binderView, run: () => editBinder(store.state.view.id) },
+        { id: 'binder.exportHtml', group: 'Binders', title: 'Download current binder as HTML', icon: 'bi-filetype-html', when: binderView, run: () => SN.exporter.html({ binderId: store.state.view.id }) },
+        { id: 'binder.exportPdf', group: 'Binders', title: 'Export current binder as PDF', icon: 'bi-filetype-pdf', when: binderView, run: () => SN.exporter.pdf({ binderId: store.state.view.id }) },
+        { id: 'binder.delete', group: 'Binders', title: 'Delete current binder', icon: 'bi-trash3', when: binderView, run: () => deleteBinder(store.state.view.id) },
 
         goCmd('all', 'all notes', 'bi-journal-text'), goCmd('pinned', 'pinned notes', 'bi-pin-angle'),
         goCmd('unfiled', 'unfiled notes', 'bi-inbox'), goCmd('archive', 'archive', 'bi-archive'), goCmd('trash', 'trash', 'bi-trash3'),

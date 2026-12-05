@@ -7,6 +7,10 @@
 // BASE_URL overrides the server address (default http://localhost:5177).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, request } from 'playwright';
 
 const BASE = process.env.BASE_URL || 'http://localhost:5177';
@@ -286,6 +290,99 @@ test('works offline after a reload and syncs when back online', async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await waitForSynced();
   assert.ok((await serverNotes()).some((n) => n.title === 'Offline thought'));
+});
+
+test('exports a note and a binder as HTML and PDF with code highlighting', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sn-export-'));
+  const ids = await page.evaluate(async () => {
+    const diagram = Array.from(SN.store.state.notes.values()).find((n) => !n.deleted && n.title === 'Diagram');
+    const image = diagram.content.match(/\/attachments\/[0-9a-f-]{36}/)[0];
+    const binder = await SN.store.createBinder({ name: 'Runbooks', icon: '📘' });
+    const deploy = await SN.store.createNote({
+      title: 'Deploy', binderId: binder.id, tags: ['ops'],
+      content: `Read [[Rollback]] first.\n\n\`\`\`csharp\npublic async Task DeployAsync() => await RunAsync();\n\`\`\`\n\n- [x] Build\n\n![diagram](${image})`,
+    });
+    const rollback = await SN.store.createNote({ title: 'Rollback', binderId: binder.id, content: '```sql\nSELECT Id FROM Notes;\n```' });
+    return { binder: binder.id, deploy: deploy.id, rollback: rollback.id };
+  });
+  const theme = await page.evaluate(() => window.SNTheme.get());
+
+  // A note as a self-contained HTML file, from the note's More menu (offline: styles and images come from the device).
+  await page.evaluate((id) => SN.app.openNote(id), ids.deploy);
+  await context.setOffline(true);
+  await page.click('[aria-label="More actions"]');
+  const [noteDownload] = await Promise.all([page.waitForEvent('download'), page.click('#noteMoreMenu [data-cmd="note.exportHtml"]')]);
+  await context.setOffline(false);
+  assert.equal(noteDownload.suggestedFilename(), 'Deploy.html');
+  const notePath = join(dir, 'Deploy.html');
+  await noteDownload.saveAs(notePath);
+  const noteHtml = await readFile(notePath, 'utf8');
+  assert.match(noteHtml, /<title>Deploy<\/title>/);
+  assert.match(noteHtml, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
+  assert.doesNotMatch(noteHtml, /<script|code-copy|data-wikilink|data-task/i);
+  assert.match(noteHtml, /<code class="hljs language-csharp">.*<span class="hljs-keyword">async<\/span>/);
+  assert.match(noteHtml, /<img src="data:image\/png;base64,/, 'images are embedded');
+  assert.match(noteHtml, /<input type="checkbox" checked=""[^>]* disabled="">/);
+  assert.match(noteHtml, /<span class="wikilink missing">Rollback<\/span>/, 'a wiki link to a note outside the export is plain text');
+
+  // The file renders on its own under its CSP, following the reader's light or dark setting.
+  const viewer = await context.newPage();
+  await viewer.emulateMedia({ colorScheme: 'light' });
+  await viewer.goto(pathToFileURL(notePath).href);
+  const keywordColor = () => viewer.$eval('.hljs-keyword', (el) => getComputedStyle(el).color);
+  assert.equal(await keywordColor(), 'rgb(207, 34, 46)');
+  assert.ok(await viewer.$eval('.sn-content img', (img) => img.naturalWidth) > 0, 'the embedded image loads');
+  await viewer.emulateMedia({ colorScheme: 'dark' });
+  assert.equal(await keywordColor(), 'rgb(255, 123, 114)');
+  await viewer.close();
+
+  // A binder as HTML, from its context menu: contents and notes in the list's order, wiki links between them.
+  await page.evaluate((id) => SN.app.go({ type: 'binder', id }), ids.binder);
+  await page.waitForTimeout(300);
+  const listOrder = await noteTitles();
+  await page.click('#navBinders a:has-text("Runbooks")', { button: 'right' });
+  await page.click('.ctx-menu .dropdown-item:has-text("Export binder")');
+  const [binderDownload] = await Promise.all([page.waitForEvent('download'), page.click('.ctx-menu .dropdown-item:has-text("HTML")')]);
+  assert.equal(binderDownload.suggestedFilename(), 'Runbooks.html');
+  const binderHtml = await readFile(await binderDownload.path(), 'utf8');
+  assert.deepEqual([...binderHtml.matchAll(/<li><a href="#note-[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]), listOrder);
+  assert.deepEqual([...binderHtml.matchAll(/<h2 class="sn-note-title">([^<]+)<\/h2>/g)].map((m) => m[1]), listOrder);
+  assert.match(binderHtml, new RegExp(`<a href="#note-${ids.rollback}" class="wikilink">Rollback</a>`));
+  assert.match(binderHtml, /<code class="hljs language-sql"><span class="hljs-keyword">SELECT<\/span>/);
+
+  // The binder as PDF: the print dialog gets a light document even in the dark theme, one note per page.
+  await page.evaluate(() => {
+    SN.app.setTheme('dark');
+    window.__print = window.print;
+    window.__printed = null;
+    window.print = () => { window.__printed = document.title; };
+  });
+  await page.evaluate(() => SN.commands.run('binder.exportPdf'));
+  await page.waitForFunction(() => window.__printed);
+  assert.equal(await page.evaluate(() => window.__printed), 'Runbooks', 'the page title suggests the PDF file name');
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.isVisible('#app'), false);
+  assert.equal(await page.isVisible('#snPrintRoot .sn-toc'), true);
+  assert.equal(await page.$eval('#snPrintRoot .hljs-keyword', (el) => getComputedStyle(el).color), 'rgb(207, 34, 46)');
+  assert.equal(await page.$eval('#snPrintRoot .sn-content', (el) => getComputedStyle(el).color), 'rgb(31, 35, 40)');
+  await page.emulateMedia({ media: null });
+  const pdf = (await page.pdf({ format: 'A4' })).toString('latin1');
+  assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length, 3, 'contents, then each note on its own page');
+
+  // Without an afterprint event (the stub), the export is removed once the user is back in the app.
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => !document.getElementById('snPrintRoot') && !document.body.classList.contains('sn-printing'));
+  assert.equal(await page.title(), 'Runbooks · SyncedNotes');
+
+  // Print from the note's More menu prints just that note.
+  await page.evaluate((id) => { window.__printed = null; SN.app.openNote(id); }, ids.rollback);
+  await page.click('[aria-label="More actions"]');
+  await page.click('#noteMoreMenu [data-cmd="note.print"]');
+  await page.waitForFunction(() => window.__printed);
+  assert.deepEqual(await page.$$eval('#snPrintRoot .sn-note-title', (els) => els.map((e) => e.textContent)), ['Rollback']);
+  await page.keyboard.press('Shift');
+  await page.evaluate((t) => { window.print = window.__print; SN.app.setTheme(t); }, theme);
+  await rm(dir, { recursive: true, force: true });
 });
 
 test('quick-add links save instantly for the user but ask when opened from another site', async () => {

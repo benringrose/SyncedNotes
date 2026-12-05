@@ -61,6 +61,10 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - A **command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) for jumping to notes, tags (`#`), binders (`@`) and every command (`>`). Press <kbd>?</kbd> to see all keyboard shortcuts.
 - **Microsoft PowerToys Command Palette**: add and search notes from <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>. Use Bookmarks with no installation, or the optional native extension in [`tools/PowerToys`](tools/PowerToys/README.md).
 - A quick-add URL (`/new?title=…&text=…&tags=…&binder=…`), a bookmarklet, and a token-authenticated API.
+- **Export a note or a binder as HTML or PDF**, with code highlighting kept. Use a note's **⋮** menu or right-click menu, a binder's **⋯** menu, or the command palette. Both work offline.
+  - The **HTML** file is self-contained: styles and images are included, there are no scripts, and it follows the reader's light or dark setting.
+  - **PDF** opens the print dialog; choose *Save as PDF*. The paper is always light. Long code lines wrap instead of being cut off.
+  - A binder starts with a contents page, and each note begins on a new page. Notes appear in the same order as the binder's list, and wiki links between them become links within the document.
 - Export every note as a `.zip` of Markdown files with YAML front matter and images. Import `.md` and `.txt` files.
 
 ## Getting started
@@ -249,7 +253,8 @@ SyncedNotes/
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, PWA
+  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, export (HTML/PDF), lock, settings, PWA
+  wwwroot/css/export.css  Styles for exported HTML files and PDFs (inlined into every HTML export)
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)

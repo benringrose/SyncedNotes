@@ -1,0 +1,340 @@
+/* ==========================================================================
+   SyncedNotes – exported documents (HTML files, and PDF through the print dialog)
+
+   This file is self-contained: it is inlined into every exported HTML file, so it must not rely on
+   Bootstrap, app.css or markdown.css. Every rule is scoped to .sn-export because the app also loads it
+   to print exports from #snPrintRoot. Paper is always light; an HTML file follows its reader's
+   light or dark system setting on screen.
+   ========================================================================== */
+
+.sn-export {
+    --x-bg: #ffffff;
+    --x-text: #1f2328;
+    --x-muted: #59636e;
+    --x-border: #d1d9e0;
+    --x-border-soft: #e5e9ee;
+    --x-surface: #f6f8fa;
+    --x-code-bg: #f6f8fa;
+    --x-inline-code-bg: rgba(129, 139, 152, 0.15);
+    --x-link: #0969da;
+    --x-accent: #4f5bd5;
+    --x-check: #4f5bd5;
+    --x-check-mark: #ffffff;
+
+    /* highlight.js token colours: the same palette as the app's light preview. */
+    --hl-fg: #24292f;
+    --hl-comment: #6e7781;
+    --hl-keyword: #cf222e;
+    --hl-string: #0a3069;
+    --hl-number: #0550ae;
+    --hl-title: #8250df;
+    --hl-type: #953800;
+    --hl-attr: #0550ae;
+    --hl-tag: #116329;
+    --hl-meta: #6639ba;
+    --hl-addition-bg: #dafbe1;
+    --hl-addition: #116329;
+    --hl-deletion-bg: #ffebe9;
+    --hl-deletion: #82071e;
+
+    --x-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --x-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+    margin: 0;
+    background: var(--x-bg);
+    color: var(--x-text);
+    font-family: var(--x-font);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.6;
+    text-align: left;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* Keep code-block, table and checkbox backgrounds when printing. */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.sn-export *, .sn-export *::before, .sn-export *::after { box-sizing: border-box; }
+
+@media screen and (prefers-color-scheme: dark) {
+    .sn-export {
+        color-scheme: dark;
+        --x-bg: #0d1117;
+        --x-text: #e6edf3;
+        --x-muted: #9198a1;
+        --x-border: #3d444d;
+        --x-border-soft: #2a3038;
+        --x-surface: #151b23;
+        --x-code-bg: #151b23;
+        --x-inline-code-bg: rgba(101, 108, 118, 0.3);
+        --x-link: #4493f8;
+        --x-accent: #8b93ff;
+        --x-check: #8b93ff;
+        --x-check-mark: #12142a;
+        --hl-fg: #e6edf3;
+        --hl-comment: #8b949e;
+        --hl-keyword: #ff7b72;
+        --hl-string: #a5d6ff;
+        --hl-number: #79c0ff;
+        --hl-title: #d2a8ff;
+        --hl-type: #ffa657;
+        --hl-attr: #79c0ff;
+        --hl-tag: #7ee787;
+        --hl-meta: #d2a8ff;
+        --hl-addition-bg: rgba(46, 160, 67, 0.15);
+        --hl-addition: #aff5b4;
+        --hl-deletion-bg: rgba(248, 81, 73, 0.15);
+        --hl-deletion: #ffdcd7;
+    }
+}
+
+/* ---------- Page layout ---------- */
+.sn-export .sn-doc { max-width: 860px; margin: 0 auto; padding: 48px 32px 64px; }
+.sn-export .sn-note + .sn-note { margin-top: 56px; padding-top: 40px; border-top: 2px solid var(--x-border-soft); }
+.sn-export .sn-cover { margin-bottom: 48px; }
+.sn-export .sn-cover + .sn-note { padding-top: 40px; border-top: 2px solid var(--x-border-soft); }
+
+.sn-export .sn-doc-title,
+.sn-export .sn-note-title {
+    margin: 0 0 0.3em;
+    font-size: 2.1em;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    color: var(--x-text);
+    border: 0;
+    padding: 0;
+}
+
+.sn-export .sn-doc-title { font-size: 2.5em; }
+.sn-export .sn-emoji { margin-right: 0.25em; font-weight: 400; }
+
+.sn-export .sn-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    margin: 0 0 2em;
+    font-size: 0.86em;
+    color: var(--x-muted);
+}
+
+.sn-export .sn-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.sn-export .sn-tag {
+    display: inline-block;
+    padding: 0 0.55em;
+    border: 1px solid var(--x-border);
+    border-radius: 999px;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+
+/* ---------- Table of contents (binders) ---------- */
+.sn-export .sn-toc h2 { margin: 0 0 0.6em; padding: 0; border: 0; font-size: 1.05em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--x-muted); }
+.sn-export .sn-toc ol { margin: 0; padding-left: 1.6em; }
+.sn-export .sn-toc li { margin: 0.3em 0; padding-left: 0.2em; }
+.sn-export .sn-toc li::marker { color: var(--x-muted); }
+.sn-export .sn-toc a { color: var(--x-text); text-decoration: none; }
+.sn-export .sn-toc a:hover { color: var(--x-link); text-decoration: underline; }
+.sn-export .sn-toc .sn-toc-date { margin-left: 0.6em; font-size: 0.82em; color: var(--x-muted); white-space: nowrap; }
+
+/* ---------- Note content ---------- */
+.sn-export .sn-content { overflow-wrap: break-word; word-wrap: break-word; }
+.sn-export .sn-content > :first-child { margin-top: 0; }
+.sn-export .sn-content > :last-child { margin-bottom: 0; }
+
+.sn-export .sn-content h1, .sn-export .sn-content h2, .sn-export .sn-content h3,
+.sn-export .sn-content h4, .sn-export .sn-content h5, .sn-export .sn-content h6 {
+    margin: 1.5em 0 0.6em;
+    padding: 0;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--x-text);
+}
+
+.sn-export .sn-content h1 { font-size: 1.65em; padding-bottom: 0.25em; border-bottom: 1px solid var(--x-border-soft); }
+.sn-export .sn-content h2 { font-size: 1.35em; padding-bottom: 0.2em; border-bottom: 1px solid var(--x-border-soft); }
+.sn-export .sn-content h3 { font-size: 1.15em; }
+.sn-export .sn-content h4 { font-size: 1em; }
+.sn-export .sn-content h5, .sn-export .sn-content h6 { font-size: 0.9em; color: var(--x-muted); }
+
+.sn-export .sn-content p, .sn-export .sn-content ul, .sn-export .sn-content ol, .sn-export .sn-content dl,
+.sn-export .sn-content blockquote, .sn-export .sn-content .table-wrap, .sn-export .sn-content .code-block,
+.sn-export .sn-content pre { margin: 0 0 1em; }
+
+.sn-export .sn-content ul, .sn-export .sn-content ol { padding-left: 1.8em; }
+.sn-export .sn-content li + li { margin-top: 0.25em; }
+.sn-export .sn-content li > ul, .sn-export .sn-content li > ol { margin: 0.25em 0 0; }
+.sn-export .sn-content strong, .sn-export .sn-content b { font-weight: 700; }
+.sn-export .sn-content small { font-size: 0.85em; }
+/* Like Bootstrap's reboot, so the app's print and an HTML file lay out the same. */
+.sn-export .sn-content sub, .sn-export .sn-content sup { position: relative; font-size: 0.75em; line-height: 0; vertical-align: baseline; }
+.sn-export .sn-content sub { bottom: -0.25em; }
+.sn-export .sn-content sup { top: -0.5em; }
+
+.sn-export a { color: var(--x-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.sn-export .sn-content a.wikilink { text-decoration-style: dotted; }
+.sn-export .sn-content .wikilink.missing { color: inherit; text-decoration: none; }
+
+.sn-export .sn-content hr { height: 2px; margin: 1.8em 0; padding: 0; border: 0; background: var(--x-border-soft); color: inherit; opacity: 1; }
+.sn-export .sn-content img { max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
+.sn-export .sn-content mark { background: rgba(250, 204, 21, 0.4); color: inherit; padding: 0 2px; border-radius: 3px; }
+.sn-export .sn-content kbd {
+    display: inline-block;
+    padding: 0.1em 0.4em;
+    font: 0.8em/1.3 var(--x-mono);
+    color: inherit;
+    background: var(--x-surface);
+    border: 1px solid var(--x-border);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+}
+
+.sn-export .sn-content blockquote {
+    padding: 0.2em 1em;
+    color: var(--x-muted);
+    border-left: 4px solid var(--x-accent);
+}
+
+.sn-export .sn-content blockquote > :last-child { margin-bottom: 0; }
+
+/* Task lists */
+.sn-export .sn-content li.task-list-item { list-style: none; position: relative; }
+.sn-export .sn-content ul:has(> li.task-list-item) { padding-left: 1.3em; }
+.sn-export .sn-content li.task-list-item > input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    display: inline-block;
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0 0.5em 0 -1.45em;
+    vertical-align: -0.15em;
+    background: var(--x-bg);
+    border: 2px solid var(--x-border);
+    border-radius: 4px;
+}
+
+.sn-export .sn-content li.task-list-item > input[type="checkbox"]:checked { background: var(--x-check); border-color: var(--x-check); }
+.sn-export .sn-content li.task-list-item > input[type="checkbox"]:checked::after {
+    content: "";
+    position: absolute;
+    left: 0.27em;
+    top: 0.07em;
+    width: 0.32em;
+    height: 0.6em;
+    border: solid var(--x-check-mark);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.sn-export .sn-content li.task-list-item.done { color: var(--x-muted); text-decoration: line-through; }
+
+/* Inline code */
+.sn-export .sn-content code {
+    font-family: var(--x-mono);
+    font-size: 0.86em;
+    color: inherit;
+    background: var(--x-inline-code-bg);
+    padding: 0.15em 0.4em;
+    border-radius: 5px;
+    word-wrap: break-word;
+}
+
+/* Code blocks */
+.sn-export .sn-content .code-block {
+    border: 1px solid var(--x-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--x-code-bg);
+}
+
+.sn-export .sn-content .code-head {
+    padding: 4px 12px;
+    font-family: var(--x-font);
+    font-size: 0.72em;
+    letter-spacing: 0.02em;
+    color: var(--x-muted);
+    border-bottom: 1px solid var(--x-border);
+}
+
+.sn-export .sn-content pre {
+    margin: 0;
+    padding: 12px 14px;
+    overflow-x: auto;
+    font-family: var(--x-mono);
+    font-size: 0.84em;
+    line-height: 1.5;
+    color: var(--hl-fg);
+    background: var(--x-code-bg);
+    border-radius: 0;
+    tab-size: 4;
+}
+
+/* A <pre> written as raw HTML in a note, outside a fenced code block. */
+.sn-export .sn-content > pre { margin: 0 0 1em; border: 1px solid var(--x-border); border-radius: 8px; }
+.sn-export .sn-content pre code {
+    display: block;
+    padding: 0;
+    font-size: 1em;
+    color: var(--hl-fg);
+    background: transparent;
+    border-radius: 0;
+    white-space: pre;
+    word-wrap: normal;
+}
+
+/* Tables */
+.sn-export .sn-content .table-wrap { overflow-x: auto; }
+.sn-export .sn-content table { border-collapse: collapse; border-spacing: 0; width: max-content; max-width: 100%; margin: 0; }
+.sn-export .sn-content th, .sn-export .sn-content td { padding: 6px 12px; border: 1px solid var(--x-border); text-align: left; vertical-align: top; }
+.sn-export .sn-content th { font-weight: 650; background: var(--x-surface); }
+.sn-export .sn-content th[align="center"], .sn-export .sn-content td[align="center"] { text-align: center; }
+.sn-export .sn-content th[align="right"], .sn-export .sn-content td[align="right"] { text-align: right; }
+.sn-export .sn-content tr:nth-child(2n) td { background: color-mix(in srgb, var(--x-surface) 60%, transparent); }
+
+/* highlight.js tokens */
+.sn-export .hljs-comment, .sn-export .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.sn-export .hljs-keyword, .sn-export .hljs-selector-tag, .sn-export .hljs-literal, .sn-export .hljs-doctag,
+.sn-export .hljs-template-tag, .sn-export .hljs-template-variable, .sn-export .hljs-variable.language_ { color: var(--hl-keyword); }
+.sn-export .hljs-string, .sn-export .hljs-regexp, .sn-export .hljs-meta .hljs-string { color: var(--hl-string); }
+.sn-export .hljs-number, .sn-export .hljs-symbol, .sn-export .hljs-bullet, .sn-export .hljs-variable, .sn-export .hljs-built_in { color: var(--hl-number); }
+.sn-export .hljs-title, .sn-export .hljs-title.function_, .sn-export .hljs-section { color: var(--hl-title); }
+.sn-export .hljs-title.class_, .sn-export .hljs-type, .sn-export .hljs-class .hljs-title { color: var(--hl-type); }
+.sn-export .hljs-attr, .sn-export .hljs-attribute, .sn-export .hljs-property, .sn-export .hljs-params,
+.sn-export .hljs-selector-attr, .sn-export .hljs-selector-class, .sn-export .hljs-selector-id { color: var(--hl-attr); }
+.sn-export .hljs-name, .sn-export .hljs-tag, .sn-export .hljs-selector-pseudo { color: var(--hl-tag); }
+.sn-export .hljs-meta, .sn-export .hljs-meta .hljs-keyword { color: var(--hl-meta); }
+.sn-export .hljs-addition { color: var(--hl-addition); background: var(--hl-addition-bg); }
+.sn-export .hljs-deletion { color: var(--hl-deletion); background: var(--hl-deletion-bg); }
+.sn-export .hljs-emphasis { font-style: italic; }
+.sn-export .hljs-strong { font-weight: 700; }
+.sn-export .hljs-link { text-decoration: underline; }
+
+/* ---------- Paper ---------- */
+@page { margin: 16mm 15mm; }
+
+@media print {
+    .sn-export { font-size: 10.5pt; line-height: 1.5; background: none; }
+    .sn-export .sn-doc { max-width: none; margin: 0; padding: 0; }
+
+    /* Each note of a binder starts on a new page, after the contents. */
+    .sn-export .sn-cover { margin: 0; break-after: page; }
+    .sn-export .sn-note + .sn-note, .sn-export .sn-cover + .sn-note { margin-top: 0; padding-top: 0; border-top: 0; break-before: page; }
+
+    .sn-export h1, .sn-export h2, .sn-export h3, .sn-export h4, .sn-export h5, .sn-export h6,
+    .sn-export .sn-meta, .sn-export .code-head { break-after: avoid; break-inside: avoid; }
+    .sn-export p, .sn-export li, .sn-export blockquote { orphans: 3; widows: 3; }
+    .sn-export img, .sn-export tr, .sn-export .sn-toc li { break-inside: avoid; }
+    .sn-export .sn-content img { max-height: 240mm; width: auto; }
+
+    /* Paper can't scroll sideways: wrap long code lines and let wide tables shrink. */
+    .sn-export .sn-content pre { overflow: visible; }
+    .sn-export .sn-content pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .sn-export .sn-content .code-block { overflow: visible; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .sn-export .sn-content .table-wrap { overflow: visible; }
+    .sn-export .sn-content table { width: auto; }
+    .sn-export .sn-content th, .sn-export .sn-content td { overflow-wrap: anywhere; }
+}
