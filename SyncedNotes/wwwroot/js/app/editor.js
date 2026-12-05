@@ -286,18 +286,6 @@
         return { start, end, text: v.slice(start, end) };
     }
 
-    function inFence(v, pos) {
-        let fence = null;
-        const lines = v.slice(0, pos).split('\n');
-        lines.pop();
-        for (const line of lines) {
-            const m = /^\s*(```+|~~~+)/.exec(line);
-            if (!m) continue;
-            if (!fence) fence = m[1][0]; else if (m[1][0] === fence) fence = null;
-        }
-        return !!fence;
-    }
-
     function wrap(before, after, placeholder) {
         const v = ta.value, s = ta.selectionStart, e = ta.selectionEnd;
         const selected = v.slice(s, e);
@@ -409,7 +397,7 @@
         const { start, end } = lineBounds(v, s);
         const line = v.slice(start, end);
         const m = /^(\s*)((?:>\s?)+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|(\d+)([.)])\s+)/.exec(line);
-        if (!m || s < start + m[0].length || inFence(v, start)) return false;
+        if (!m || s < start + m[0].length || markdown.inFence(v, start)) return false;
         const rest = line.slice(m[0].length);
         if (!rest.trim() && s === end) {
             // Leave the list with a blank line so the next paragraph isn't swallowed by the last item.
@@ -495,6 +483,8 @@
 
         ta.addEventListener('keydown', (e) => {
             if (e.isComposing || e.keyCode === 229) return;
+            // While the slash menu is showing, it takes the arrows, Enter, Tab and Esc.
+            if (SN.slash && SN.slash.handleKey(e)) return;
             const mod = e.ctrlKey || e.metaKey;
             const k = e.key.toLowerCase();
             if (mod && !e.altKey) {

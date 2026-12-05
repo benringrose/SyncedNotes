@@ -148,6 +148,76 @@ test('finds and replaces in the editor with Ctrl+F and Ctrl+H', async () => {
   assert.equal(await content(), before);
 });
 
+test('inserts tables, code, checklists and dates with slash commands', async () => {
+  const content = () => page.inputValue('#noteContent');
+  const menuOpen = () => page.isVisible('#slashMenu');
+  const commands = () => page.$$eval('#slashList .si-key', (els) => els.map((e) => e.textContent));
+  const selected = () => page.$eval('#noteContent', (t) => t.value.slice(t.selectionStart, t.selectionEnd));
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await newNote('Slash commands');
+
+  // "/" at the start of a line opens the menu, typing filters it and Enter inserts.
+  await page.keyboard.type('/');
+  assert.equal(await menuOpen(), true);
+  assert.deepEqual((await commands()).slice(0, 3), ['/h1', '/h2', '/h3']);
+  await shot('slash-menu');
+  await page.keyboard.type('tab');
+  assert.equal((await commands())[0], '/table');
+  await page.keyboard.press('Enter');
+  assert.equal(await menuOpen(), false);
+  assert.equal(await content(), '| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |');
+  assert.equal(await selected(), 'Column 1');
+
+  // A line command converts the line it's typed on.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n\nShip it /todo');
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith('\n\n- [ ] Ship it'));
+
+  // On an empty list item, a code block replaces the item (after a blank line). No menu inside code.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/sql');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('select 1; -- a /b');
+  assert.equal(await menuOpen(), false);
+  assert.ok((await content()).endsWith('\n\n- [ ] Ship it\n\n```sql\nselect 1; -- a /b\n```'));
+
+  // A date goes where the command was typed, and undo brings back the typed command.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n\nReleased /date');
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith(`\n\nReleased ${today}`));
+  await page.keyboard.press('Control+KeyZ');
+  assert.ok((await content()).endsWith('\n\nReleased /date'));
+  await page.keyboard.press('Control+KeyY');
+  assert.ok((await content()).endsWith(`\n\nReleased ${today}`));
+
+  // Esc dismisses the menu and stays in the editor; "and/or" and URLs never open it.
+  await page.keyboard.type(' /ta');
+  assert.equal(await menuOpen(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await menuOpen(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'noteContent');
+  await page.keyboard.type('ble and/or https://example.com');
+  assert.equal(await menuOpen(), false);
+
+  // A lone "/" then Enter is just text; clicking an item inserts it.
+  await page.keyboard.type(' /');
+  assert.equal(await menuOpen(), true);
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith(`Released ${today} /table and/or https://example.com /\n`));
+  await page.keyboard.type('/div');
+  await page.click('#slashList .slash-item >> nth=0');
+  assert.ok((await content()).endsWith('https://example.com /\n\n---\n'));
+
+  // It can be turned off in Settings.
+  await page.evaluate(() => SN.store.setPrefs({ slashCommands: false }));
+  await page.keyboard.type('/');
+  assert.equal(await menuOpen(), false);
+  await page.keyboard.press('Backspace');
+  await page.evaluate(() => SN.store.setPrefs({ slashCommands: true }));
+});
+
 test('pins, archives and undoes note actions', async () => {
   const id = await page.evaluate(() => SN.editor.currentId());
   await page.keyboard.press('Alt+KeyP');

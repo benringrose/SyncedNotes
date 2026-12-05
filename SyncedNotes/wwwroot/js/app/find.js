@@ -12,12 +12,7 @@
     /** Notes shorter than this re-highlight on every keystroke; longer ones wait for a pause in typing. */
     const INSTANT_LENGTH = 50000;
     const WORD_CHAR = /[\p{L}\p{N}_]/u;
-    const MIRRORED = [
-        'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning',
-        'fontFeatureSettings', 'fontVariationSettings', 'fontVariantLigatures', 'lineHeight', 'letterSpacing',
-        'wordSpacing', 'textIndent', 'textTransform', 'textRendering', 'tabSize', 'direction',
-        'whiteSpace', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-    ];
+    const MIRRORED = ui.TEXT_LAYOUT_PROPS;
     const OPTION_KEYS = { KeyC: 'matchCase', KeyW: 'wholeWord', KeyR: 'regex' };
 
     let ta, bar, findInput, replaceInput, replaceRow, toggleBtn, countEl, mirror, inner;

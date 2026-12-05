@@ -248,7 +248,7 @@
                         </div>
                         <div class="md-input-stack">
                             <div class="md-highlights" id="findHighlights" aria-hidden="true"><div class="md-highlights-inner"></div></div>
-                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images here." aria-label="Note content"></textarea>
+                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Type / to insert a table, code block, checklist or date. Paste or drop images here." aria-label="Note content"></textarea>
                         </div>
                     </div>
                     <div class="editor-preview-wrap" id="previewScroll">
@@ -271,6 +271,10 @@
     <partial name="_AppModals" />
     <partial name="_SettingsModal" />
 
+    <div class="slash-menu" id="slashMenu" hidden>
+        <ul class="slash-list" id="slashList" role="listbox" aria-label="Insert"></ul>
+        <div class="slash-footer" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> insert</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
     <div class="toast-stack" id="toasts" aria-live="polite"></div>
     <div class="app-drop-overlay" id="appDropOverlay" hidden><i class="bi bi-file-earmark-arrow-down"></i>Drop Markdown files to import them as notes</div>
     <input type="file" id="imageFileInput" accept="image/*" multiple hidden />
@@ -292,6 +296,7 @@
     <script src="~/js/app/history.js" asp-append-version="true"></script>
     <script src="~/js/app/editor.js" asp-append-version="true"></script>
     <script src="~/js/app/find.js" asp-append-version="true"></script>
+    <script src="~/js/app/slash.js" asp-append-version="true"></script>
     <script src="~/js/app/list.js" asp-append-version="true"></script>
     <script src="~/js/app/sidebar.js" asp-append-version="true"></script>
     <script src="~/js/app/commands.js" asp-append-version="true"></script>
