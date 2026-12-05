@@ -75,7 +75,10 @@ public class Binder
     public bool IsDeleted { get; set; }
 }
 
-/// <summary>An image pasted or dropped into a note. Referenced from Markdown as /attachments/{id}.</summary>
+/// <summary>
+/// An image or other file (such as a PDF) pasted, dropped or attached into a note. Referenced from Markdown as
+/// /attachments/{id}: images as <c>![alt](…)</c>, other files as download links <c>[name](…)</c>.
+/// </summary>
 public class Attachment
 {
     public Guid Id { get; set; }

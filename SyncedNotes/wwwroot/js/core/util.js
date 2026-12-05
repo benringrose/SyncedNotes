@@ -52,7 +52,8 @@
                 .replace(/```[\s\S]*?(```|$)/g, (m) => ' ' + m.replace(/```[^\n]*\n?/g, ' ') + ' ')
                 .replace(/!\[([^\]]*)\]\([^)]*\)/g, ' ')
                 .replace(/\[\[([^\]|]+)(\|([^\]]+))?\]\]/g, (m, a, b, c) => c || a)
-                .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+                .replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1')
+                .replace(/\\([\\`*_[\]{}()<>#+\-.!~|])/g, '$1')
                 .replace(/<[^>]+>/g, ' ')
                 .replace(/^\s{0,3}(#{1,6}|>+|[-*+]\s+\[[ xX]\]|[-*+]|\d+[.)])\s+/gm, '')
                 .replace(/(\*\*|__|~~|`|\*|_)/g, '')
@@ -125,6 +126,27 @@
             let i = 0, v = bytes;
             while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
             return `${v < 10 && i ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
+        },
+
+        /** Image types the server recognises and shows inline. Any other file is attached as a download. */
+        isInlineImageType: (type) => /^image\/(png|jpeg|gif|webp|bmp|avif)$/i.test(String(type || '')),
+
+        /**
+         * Response headers for an attachment stored on this device (see store.js), matching what the server sends:
+         * images are shown inline, any other file is only ever downloaded, and neither can run script.
+         * Records saved before files were supported have no kind; they're all images.
+         */
+        attachmentHeaders(a) {
+            const image = a.kind !== 'file';
+            const name = a.name || (image ? 'image' : 'file');
+            const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+            return {
+                'Content-Type': (image && a.type) || 'application/octet-stream',
+                'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`,
+                'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'private, max-age=31536000, immutable',
+            };
         },
 
         safeFileName(name, fallback) {

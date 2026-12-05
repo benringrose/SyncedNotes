@@ -345,6 +345,7 @@
         { id: 'note.next', group: 'Notes', title: 'Next note', icon: 'bi-arrow-down', keys: `${APP_MOD}+↓`, run: () => SN.app.stepNote(1) },
         { id: 'note.prev', group: 'Notes', title: 'Previous note', icon: 'bi-arrow-up', keys: `${APP_MOD}+↑`, run: () => SN.app.stepNote(-1) },
         { id: 'note.addTag', group: 'Notes', title: 'Add tag to note', icon: 'bi-tag', when: noteOpen, run: () => $('#tagInput').trigger('focus') },
+        { id: 'note.attach', group: 'Notes', title: 'Attach a file to note', icon: 'bi-paperclip', when: () => noteOpen() && !SN.editor.isReadOnly(), run: () => SN.editor.format('attach') },
         { id: 'notes.import', group: 'Notes', title: 'Import Markdown files', icon: 'bi-file-earmark-arrow-up', run: () => $('#importFileInput').val('').trigger('click') },
         { id: 'notes.exportAll', group: 'Notes', title: 'Export all notes (.zip)', icon: 'bi-file-earmark-zip', run: () => { location.href = '/api/export'; } },
         { id: 'trash.empty', group: 'Notes', title: 'Empty trash', icon: 'bi-trash3', run: () => actions.emptyTrash() },
