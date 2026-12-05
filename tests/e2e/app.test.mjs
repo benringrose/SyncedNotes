@@ -148,6 +148,67 @@ test('finds and replaces in the editor with Ctrl+F and Ctrl+H', async () => {
   assert.equal(await content(), before);
 });
 
+test('typewriter scrolling keeps the line being written centred, and the footer shows the reading time', async () => {
+  // Short lines that don't wrap, so the caret's line is the number of line breaks before it.
+  await newNote('Travel journal');
+  const text = Array.from({ length: 60 }, (_, i) => `Day ${i + 1} of the long walk north`).join('\n');
+  await page.evaluate((t) => { const ta = document.getElementById('noteContent'); ta.value = t; ta.dispatchEvent(new Event('input')); }, text);
+  const caret = () => page.evaluate(() => {
+    const ta = document.getElementById('noteContent');
+    const cs = getComputedStyle(ta);
+    const line = ta.value.slice(0, ta.selectionEnd).split('\n').length - 1;
+    const centre = parseFloat(cs.paddingTop) + (line + 0.5) * parseFloat(cs.lineHeight);
+    return { fromMiddle: centre - ta.scrollTop - ta.clientHeight / 2, scrollTop: ta.scrollTop };
+  });
+  const assertCentred = async (when) => {
+    await page.waitForTimeout(400); // longer jumps glide
+    const { fromMiddle } = await caret();
+    assert.ok(Math.abs(fromMiddle) <= 1, `${when}: the caret's line is ${fromMiddle}px from the middle`);
+  };
+  const isActive = () => page.evaluate(() => SN.typewriter.isActive());
+
+  await page.keyboard.press('Control+End');
+  assert.equal(await isActive(), false, 'off outside focus mode by default');
+  await page.keyboard.press('Control+Shift+Backslash');
+  assert.equal(await isActive(), true, 'on in focus mode');
+  await page.keyboard.type(', then home');
+  await assertCentred('typing at the end');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowUp');
+  await assertCentred('moving up with the arrow keys');
+  await page.keyboard.press('Enter');
+  await assertCentred('starting a new line');
+  await shot('typewriter-focus');
+
+  // Clicking a line doesn't scroll (the text stays under the pointer); typing then brings it to the middle.
+  const { scrollTop } = await caret();
+  const box = await page.locator('#noteContent').boundingBox();
+  await page.mouse.click(box.x + 40, box.y + box.height - 40);
+  assert.equal((await caret()).scrollTop, scrollTop);
+  await page.keyboard.type('!');
+  await assertCentred('typing after a click');
+
+  // The footer and Note info show how long the note takes to read (about 422 words at 238 a minute).
+  const footer = page.locator('#wordCount');
+  assert.match(await footer.textContent(), /^42\d words · [\d,]+ characters · 2 min read$/);
+  assert.match(await footer.locator('.reading-time').getAttribute('title'), /at 238 words a minute/);
+  await page.evaluate(() => SN.commands.run('note.info'));
+  await page.waitForSelector('#infoModal.show');
+  assert.match(await page.textContent('#infoBody'), /Reading time\s*2 min/);
+  await page.click('#infoModal .btn-close');
+  await page.waitForSelector('#infoModal', { state: 'hidden' });
+
+  // Leaving focus mode turns it off; the palette command turns it on everywhere, or off again.
+  await page.keyboard.press('Control+Shift+Backslash');
+  assert.equal(await isActive(), false);
+  await page.evaluate(() => SN.commands.run('typewriter.toggle'));
+  await page.waitForFunction(() => SN.typewriter.isActive());
+  assert.equal(await page.evaluate(() => SN.store.state.prefs.typewriter), 'always');
+  await page.evaluate(() => SN.commands.run('typewriter.toggle'));
+  await page.waitForFunction(() => !SN.typewriter.isActive());
+  assert.equal(await page.evaluate(() => SN.store.state.prefs.typewriter), 'off');
+  await page.evaluate(() => SN.store.setPrefs({ typewriter: 'focus' }));
+});
+
 test('pins, archives and undoes note actions', async () => {
   const id = await page.evaluate(() => SN.editor.currentId());
   await page.keyboard.press('Alt+KeyP');

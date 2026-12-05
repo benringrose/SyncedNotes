@@ -319,8 +319,19 @@
         }
     });
 
+    /**
+     * Computed-style properties that decide where a textarea's text falls. Copying them onto an element with the
+     * textarea's client width makes the element lay its text out the same way (find highlights, typewriter scrolling).
+     */
+    const TEXT_LAYOUT_PROPS = [
+        'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning',
+        'fontFeatureSettings', 'fontVariationSettings', 'fontVariantLigatures', 'lineHeight', 'letterSpacing',
+        'wordSpacing', 'textIndent', 'textTransform', 'textRendering', 'tabSize', 'direction',
+        'whiteSpace', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    ];
+
     SN.ui = {
-        COLORS, ICONS, EMOJI, isMac,
+        COLORS, ICONS, EMOJI, isMac, TEXT_LAYOUT_PROPS,
         toast, confirm, prompt, contextMenu, closeContextMenu, pickStyle,
         iconHtml, colorClass, isTyping, copyText, download, formatShortcut, api, modal,
     };

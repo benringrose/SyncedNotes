@@ -23,6 +23,7 @@
         $('#setSpellcheck').prop('checked', p.spellcheck !== false);
         $('#setToolbar').prop('checked', p.toolbar !== false);
         $('#setSyncScroll').prop('checked', p.syncScroll !== false);
+        $('#setTypewriter').val(SN.typewriter.setting());
     }
 
     // ------------------------------------------------------------------ Security
@@ -249,6 +250,7 @@
         $('#setSpellcheck').on('change', function () { store.setPrefs({ spellcheck: this.checked }); });
         $('#setToolbar').on('change', function () { store.setPrefs({ toolbar: this.checked }); });
         $('#setSyncScroll').on('change', function () { store.setPrefs({ syncScroll: this.checked }); });
+        $('#setTypewriter').on('change', function () { store.setPrefs({ typewriter: this.value }); });
 
         $('#btnAddPasskey').on('click', addPasskey);
         $('#passkeyList').on('click', '[data-rename-passkey]', async function () {

@@ -915,6 +915,13 @@ kbd {
 /* ---------- Focus mode ---------- */
 body.focus-mode .sidebar, body.focus-mode .list-pane, body.focus-mode .pane-resizer { display: none !important; }
 
+/* ---------- Typewriter scrolling (typewriter.js) ---------- */
+/* Room under the last line to bring it up to the middle of the editor (typewriter.js works out how much). */
+.editor-body.typewriter .md-input { padding-bottom: max(40vh, var(--typewriter-room, 50vh)); }
+/* Lays text out as the textarea does, off screen, to find the line the caret is on. */
+.typewriter-measure { position: fixed; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; contain: strict; }
+.typewriter-mirror { position: absolute; top: 0; left: 0; box-sizing: border-box; }
+
 /* ---------- Grid view: the list takes the space, editor opens beside it ---------- */
 @media (min-width: 992px) {
     body[data-view-mode="grid"] .list-pane { flex: 1 1 auto; width: auto; }
