@@ -243,4 +243,5 @@ public static class RateLimits
     public const string Auth = "auth";
     public const string Unlock = "unlock";
     public const string Quick = "quick";
+    public const string Push = "push";
 }

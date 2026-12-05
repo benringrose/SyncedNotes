@@ -16,10 +16,11 @@ public static class SyncFields
     public const string Archived = "archived";
     public const string TrashedAt = "trashedAt";
     public const string SortOrder = "sortOrder";
+    public const string RemindAt = "remindAt";
     public const string Name = "name";
 
     public static readonly string[] AllNoteFields =
-        [Title, Content, BinderId, Color, Icon, Tags, Pinned, Archived, TrashedAt, SortOrder];
+        [Title, Content, BinderId, Color, Icon, Tags, Pinned, Archived, TrashedAt, SortOrder, RemindAt];
 
     public static readonly string[] AllBinderFields = [Name, Color, Icon, SortOrder];
 }
@@ -37,6 +38,8 @@ public sealed class NoteDto
     public bool Archived { get; set; }
     public long? TrashedAt { get; set; }
     public double SortOrder { get; set; }
+    /// <summary>When to remind the user (Unix ms), or null.</summary>
+    public long? RemindAt { get; set; }
     public long CreatedAt { get; set; }
     public long UpdatedAt { get; set; }
     public long Rev { get; set; }
@@ -55,6 +58,7 @@ public sealed class NoteDto
         Archived = n.IsArchived,
         TrashedAt = n.TrashedAt,
         SortOrder = n.SortOrder,
+        RemindAt = n.RemindAt,
         CreatedAt = n.CreatedAt,
         UpdatedAt = n.UpdatedAt,
         Rev = n.Rev,
@@ -83,6 +87,7 @@ public sealed class NoteChange
     public bool Archived { get; set; }
     public long? TrashedAt { get; set; }
     public double SortOrder { get; set; }
+    public long? RemindAt { get; set; }
     public long CreatedAt { get; set; }
     public long UpdatedAt { get; set; }
     /// <summary>Permanently delete the note (creates a tombstone).</summary>

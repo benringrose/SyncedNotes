@@ -12,7 +12,7 @@
         const parts = location.hash.replace(/^#\/?/, '').split('/').filter((p, i) => p || i === 0).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
         let view = { type: 'all', id: null };
         let i = 0;
-        if (['pinned', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
+        if (['pinned', 'reminders', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
         else if ((parts[0] === 'binder' || parts[0] === 'tag') && parts[1]) { view = { type: parts[0], id: parts[1] }; i = 2; }
         const noteId = parts[i] === 'note' ? parts[i + 1] || null : null;
         return { view, noteId };
@@ -141,6 +141,7 @@
 
         async clearLocalData() {
             try { await db.wipe(); } catch { /* ignore */ }
+            await SN.reminders.forgetBrowserSubscription();
             await SN.pwa.clearCaches();
             try { sessionStorage.clear(); } catch { /* ignore */ }
         },
@@ -400,7 +401,11 @@
         }
         if (fresh) {
             const localUser = await db.getMeta('userId');
-            if (localUser && localUser !== fresh.userId) await db.wipe(); // a different account used this device before
+            if (localUser && localUser !== fresh.userId) {
+                // A different account used this device before.
+                await db.wipe();
+                await SN.reminders.forgetBrowserSubscription();
+            }
             await db.setMeta('userId', fresh.userId);
             await db.setMeta('session', fresh);
         }
@@ -453,6 +458,7 @@
         SN.syncer.now();
         SN.pwa.init();
         SN.pwa.initLaunchQueue(handleLaunch);
+        SN.reminders.init();
         if (!fresh) SN.syncer.status = navigator.onLine ? 'error' : 'offline';
         renderSyncStatus(SN.syncer);
     }

@@ -114,6 +114,26 @@
             return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
         },
 
+        /** A reminder time: "Today, 15:00", "Tomorrow, 09:00", "Fri, 09:00", "Mon 9 Dec, 09:00" (in the user's locale). */
+        formatReminder(ms, now) {
+            if (!ms) return '';
+            const d = new Date(ms);
+            const today = new Date(now || Date.now());
+            today.setHours(0, 0, 0, 0);
+            const day = new Date(d);
+            day.setHours(0, 0, 0, 0);
+            const days = Math.round((day - today) / 86400e3);
+            const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+            let date;
+            if (days === 0) date = 'Today';
+            else if (days === 1) date = 'Tomorrow';
+            else if (days === -1) date = 'Yesterday';
+            else if (days > 1 && days < 7) date = d.toLocaleDateString(undefined, { weekday: 'short' });
+            else if (d.getFullYear() === today.getFullYear()) date = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            else date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            return `${date}, ${time}`;
+        },
+
         formatDateTime(ms) {
             if (!ms) return '';
             return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -169,6 +189,7 @@
             if (note.archived) lines.push('archived: true');
             if (note.color) lines.push(`color: ${note.color}`);
             if (note.icon) lines.push(`icon: ${q(note.icon)}`);
+            if (note.remindAt) lines.push(`reminder: ${new Date(note.remindAt).toISOString()}`);
             lines.push(`created: ${new Date(note.createdAt || Date.now()).toISOString()}`);
             lines.push(`updated: ${new Date(note.updatedAt || Date.now()).toISOString()}`);
             lines.push(`id: ${note.id}`, '---', '', '');

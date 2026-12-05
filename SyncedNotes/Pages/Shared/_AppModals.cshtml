@@ -120,3 +120,35 @@
         </div>
     </div>
 </div>
+
+<!-- Reminder -->
+<div class="modal fade" id="reminderModal" tabindex="-1" aria-labelledby="reminderTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="reminderForm" autocomplete="off" novalidate>
+            <div class="modal-header border-0 pb-0">
+                <div>
+                    <h2 class="modal-title fs-5" id="reminderTitle"><i class="bi bi-bell"></i> Remind me</h2>
+                    <div class="small text-body-secondary text-truncate" id="reminderNoteName"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="reminder-presets" id="reminderPresets" role="group" aria-label="Quick choices"></div>
+                <fieldset class="reminder-custom">
+                    <legend class="form-label small mb-1">Or pick a date and time</legend>
+                    <div class="d-flex gap-2">
+                        <input type="date" class="form-control" id="reminderDate" aria-label="Date" required />
+                        <input type="time" class="form-control" id="reminderTime" aria-label="Time" required />
+                    </div>
+                </fieldset>
+                <div class="form-text text-danger" id="reminderError" role="alert" hidden></div>
+                <div class="reminder-push-hint" id="reminderPushHint" hidden></div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-outline-danger me-auto" id="reminderRemove" hidden><i class="bi bi-bell-slash"></i> Remove</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="reminderSave">Set reminder</button>
+            </div>
+        </form>
+    </div>
+</div>

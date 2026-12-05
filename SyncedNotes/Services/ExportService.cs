@@ -106,6 +106,7 @@ public sealed partial class ExportService(AppDbContext db)
         if (note.IsArchived) sb.Append("archived: true\n");
         if (note.Color is not null) sb.Append("color: ").Append(note.Color).Append('\n');
         if (note.Icon is not null) sb.Append("icon: ").Append(Q(note.Icon)).Append('\n');
+        if (note.RemindAt is { } remindAt) sb.Append("reminder: ").Append(Iso(remindAt)).Append('\n');
         sb.Append("created: ").Append(Iso(note.CreatedAt)).Append('\n');
         sb.Append("updated: ").Append(Iso(note.UpdatedAt)).Append('\n');
         sb.Append("id: ").Append(note.Id).Append('\n');
