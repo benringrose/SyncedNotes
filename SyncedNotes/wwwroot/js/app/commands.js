@@ -383,6 +383,7 @@
         { id: 'settings.security', group: 'App', title: 'Manage passkeys & app lock', icon: 'bi-shield-lock', run: () => SN.settings.open('security') },
         { id: 'settings.integrations', group: 'App', title: 'PowerToys & integrations', icon: 'bi-plug', run: () => SN.settings.open('integrations') },
         { id: 'help.shortcuts', group: 'App', title: 'Keyboard shortcuts', icon: 'bi-keyboard', keys: '?', run: showShortcuts },
+        { id: 'help.tour', group: 'App', title: 'Take the tour', icon: 'bi-signpost-split', run: () => SN.tour.start() },
         { id: 'app.install', group: 'App', title: 'Install SyncedNotes as an app', icon: 'bi-download', when: () => SN.pwa && SN.pwa.canInstall(), run: () => SN.pwa.install() },
         { id: 'account.signout', group: 'App', title: 'Sign out', icon: 'bi-box-arrow-right', run: signOut },
 

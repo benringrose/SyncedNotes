@@ -12,6 +12,9 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 
 ## Features
 
+**Getting started**
+- A short **onboarding tour** introduces binders, the command palette and offline mode. A new account sees it once, on whichever device it's used first. Take it again from the account menu, or type `>tour` in the command palette.
+
 **Writing**
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.
 - GitHub-flavoured Markdown: tables, task lists you can tick in the preview, and wiki links such as `[[Another note]]`.
@@ -249,7 +252,7 @@ SyncedNotes/
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, PWA
+  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, onboarding tour, PWA
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
