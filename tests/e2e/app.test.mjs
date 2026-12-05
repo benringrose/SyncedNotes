@@ -73,6 +73,59 @@ test('creates an account with a passkey and shows recovery codes', async () => {
   assert.deepEqual(await page.$$eval('#navBinders .label', (e) => e.map((x) => x.textContent)), ['Work', 'Home', 'Business', 'Sport']);
 });
 
+test('shows the onboarding tour once to a new account', async () => {
+  const step = (id) => page.waitForSelector(`.tour-card[data-step="${id}"]`, { timeout: 10000 });
+  await step('welcome');
+  assert.ok(await page.evaluate(() => document.activeElement.classList.contains('tour-card')), 'focus moves to the tour');
+  await page.keyboard.press('Alt+KeyN');
+  assert.equal(await page.evaluate(() => SN.editor.currentId()), null, 'app shortcuts wait while the tour shows');
+  await page.keyboard.press('Enter');
+
+  // Binders are highlighted and stay usable.
+  await step('binders');
+  await page.click('#navBinders a:has-text("Home")');
+  assert.equal(await page.evaluate(() => SN.store.state.view.type), 'binder');
+  await shot('tour-binders');
+  await page.click('.tour-card [data-tour="next"]');
+
+  // Trying the palette hides the tour; closing the palette moves on.
+  await step('palette');
+  await page.click('.tour-card [data-tour="try"]');
+  await page.waitForSelector('#paletteModal.show');
+  assert.equal(await page.isVisible('#tour'), false);
+  await page.keyboard.press('Escape');
+  await step('offline');
+  await page.keyboard.press('ArrowRight');
+  await step('done');
+  await page.click('.tour-card [data-tour="next"]');
+  await page.waitForSelector('#tour', { state: 'hidden' });
+
+  // Finished for every device: the preference syncs, and the tour doesn't come back.
+  let tour = null;
+  for (let i = 0; i < 30 && tour !== 'done'; i++) {
+    await page.evaluate(() => SN.syncer.now());
+    tour = await page.evaluate(async () => (await (await fetch('/api/sync?since=0', { headers: { 'X-SyncedNotes': '1' } })).json()).preferences.data.tour);
+    if (tour !== 'done') await page.waitForTimeout(300);
+  }
+  assert.equal(tour, 'done');
+  await page.reload();
+  await page.waitForSelector('#app:not([hidden])');
+  await page.waitForTimeout(1500);
+  assert.equal(await page.evaluate(() => SN.tour.isOpen()), false);
+
+  // It can be taken again from the palette; Esc closes it.
+  await page.keyboard.press('Control+KeyK');
+  await page.waitForSelector('#paletteModal.show');
+  await page.keyboard.type('>tour');
+  await page.keyboard.press('Enter');
+  await step('welcome');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#tour', { state: 'hidden' });
+  assert.match(await page.textContent('#toasts .msg'), /take the tour any time/);
+  await page.click('#toasts .toast-close');
+  await page.evaluate(() => SN.app.go({ type: 'all' }));
+});
+
 test('writes Markdown with live preview, task lists and syntax highlighting', async () => {
   await newNote('Release checklist', 'Steps for **launch day**\n');
   await page.keyboard.press('Control+Shift+Digit9');

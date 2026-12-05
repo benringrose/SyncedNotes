@@ -4,9 +4,16 @@ using SyncedNotes.Sync;
 
 namespace SyncedNotes.Services;
 
-/// <summary>Creates the starter binders and a welcome note for a brand-new account.</summary>
+/// <summary>Creates the starter binders, a welcome note and the starting preferences for a brand-new account.</summary>
 public sealed class SeedService(AppDbContext db, SyncService sync, TimeProvider time)
 {
+    /// <summary>
+    /// Synced preferences for a new account. <c>tour: "pending"</c> makes the app show the onboarding tour once
+    /// (see wwwroot/js/app/tour.js). Accounts created before the tour existed have no such value, so they never
+    /// see it unprompted.
+    /// </summary>
+    public const string NewAccountPreferences = """{"tour":"pending"}""";
+
     private static readonly (string Name, string Color, string Icon)[] DefaultBinders =
     [
         ("Work", "blue", "bi-briefcase"),
@@ -52,13 +59,16 @@ public sealed class SeedService(AppDbContext db, SyncService sync, TimeProvider 
             };
             welcome.Rev = welcome.ContentRev = ++state.Seq;
             db.Notes.Add(welcome);
+
+            state.PreferencesJson = NewAccountPreferences;
+            state.PreferencesRev = ++state.Seq;
             return Task.FromResult(true);
         }, ct);
 
     private const string WelcomeMarkdown = """
         Notes are written in **Markdown** and saved on this device first, so everything works offline and syncs when you're back online.
 
-        ## Quick tour
+        ## Things to try
 
         - [x] Create a note with **Alt + N** (or the **+** button)
         - [ ] Open the command palette with **Ctrl + K** and type what you want to do
@@ -67,7 +77,7 @@ public sealed class SeedService(AppDbContext db, SyncService sync, TimeProvider 
         - [ ] Paste or drop an image straight into the editor
         - [ ] Turn on **App lock** in *Settings → Security*
 
-        > Tip: press **?** to see every keyboard shortcut.
+        > Tip: press **?** to see every keyboard shortcut. To take the tour again, press **Ctrl + K** and type **>tour**.
 
         ## Code blocks
 

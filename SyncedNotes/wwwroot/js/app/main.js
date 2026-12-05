@@ -455,6 +455,7 @@
         SN.pwa.initLaunchQueue(handleLaunch);
         if (!fresh) SN.syncer.status = navigator.onLine ? 'error' : 'offline';
         renderSyncStatus(SN.syncer);
+        SN.tour.init(); // starts the onboarding tour once for a new account (usually after the first sync)
     }
 
     $(function () {
