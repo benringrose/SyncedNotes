@@ -255,7 +255,7 @@
         setTimeout(() => URL.revokeObjectURL(url), 2000);
     }
 
-    /** Styles a copy of a textarea's text needs to wrap exactly like the textarea (find highlights, caret position). */
+    /** Styles a copy of a textarea's text needs to wrap exactly like the textarea (find highlights, caret position, typewriter scrolling). */
     const TEXT_LAYOUT_PROPS = [
         'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning',
         'fontFeatureSettings', 'fontVariationSettings', 'fontVariantLigatures', 'lineHeight', 'letterSpacing',

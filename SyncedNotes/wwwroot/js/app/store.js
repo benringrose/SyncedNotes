@@ -6,6 +6,7 @@
     const DEFAULT_PREFS = {
         theme: 'auto', viewMode: 'list', sort: 'updated', sortDir: 'desc', showSnippets: true,
         editorMode: 'split', font: 'sans', fontSize: 15, spellcheck: true, toolbar: true, syncScroll: true, slashCommands: true,
+        typewriter: 'focus',
     };
     const NOTE_FIELDS = ['binderId', 'title', 'content', 'color', 'icon', 'tags', 'pinned', 'archived', 'trashedAt', 'sortOrder', 'remindAt'];
     const BINDER_FIELDS = ['name', 'color', 'icon', 'sortOrder'];

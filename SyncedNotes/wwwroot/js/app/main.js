@@ -111,11 +111,21 @@
 
         focusSearch() {
             if (window.matchMedia('(max-width: 767.98px)').matches && SN.editor.currentId()) app.closeNote();
-            document.body.classList.remove('focus-mode');
+            app.setFocusMode(false);
             // Focus synchronously so keys typed straight after "/" land in the box.
             const input = document.getElementById('searchInput');
             input.focus();
             input.select();
+        },
+
+        isFocusMode: () => document.body.classList.contains('focus-mode'),
+
+        /** Focus mode hides the sidebar and the note list. Triggers 'sn:focusmode' on the document when it changes. */
+        setFocusMode(on) {
+            on = !!on;
+            if (on === app.isFocusMode()) return;
+            document.body.classList.toggle('focus-mode', on);
+            $(document).trigger('sn:focusmode', [on]);
         },
 
         toggleSidebar() {
@@ -436,6 +446,7 @@
 
         SN.editor.init();
         SN.find.init();
+        SN.typewriter.init();
         SN.slash.init();
         SN.list.init();
         SN.sidebar.init();

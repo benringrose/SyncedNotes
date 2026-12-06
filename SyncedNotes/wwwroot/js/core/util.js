@@ -68,6 +68,34 @@
             return m ? m.length : 0;
         },
 
+        /** Average silent reading speed for prose, in words a minute (Brysbaert's 2019 meta-analysis of 190 studies). */
+        READING_WPM: 238,
+
+        /**
+         * Estimates how long a Markdown note takes to read: its words at READING_WPM, plus time to look at each
+         * image (12 seconds for the first, a second less for each one after it, but at least 3 seconds).
+         * Returns { words, images, seconds }.
+         */
+        readingTime(md) {
+            const text = String(md || '');
+            const words = util.wordCount(util.stripMarkdown(text));
+            // Image syntax inside code blocks is shown as code, not as an image.
+            const prose = text.replace(/^ {0,3}(```+|~~~+)[\s\S]*?(^ {0,3}\1|(?![\s\S]))/gm, '');
+            const images = (prose.match(/!\[[^\]]*\]\([^)]*\)|<img\b/gi) || []).length;
+            let seconds = (words / util.READING_WPM) * 60;
+            for (let i = 0; i < images; i++) seconds += Math.max(3, 12 - i);
+            return { words, images, seconds: Math.round(seconds) };
+        },
+
+        /** A reading time to the nearest minute: "< 1 min", "6 min", "1 hr 5 min". */
+        formatReadingTime(seconds) {
+            const minutes = Math.round((seconds || 0) / 60);
+            if (minutes < 1) return '< 1 min';
+            if (minutes < 60) return `${minutes} min`;
+            const h = Math.floor(minutes / 60), m = minutes % 60;
+            return m ? `${h} hr ${m} min` : `${h} hr`;
+        },
+
         normalizeTag(raw) {
             return String(raw || '').trim().replace(/^#+/, '').replace(/[\s,]+/g, ' ').replace(/\s/g, '-').slice(0, 50);
         },

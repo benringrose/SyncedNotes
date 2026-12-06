@@ -11,7 +11,6 @@
     let lastSaved = { title: '', content: '' };
     let pendingSel = null;
     let pendingKind = null;
-    let syncingScroll = false;
     let previewStale = true;
     const histories = new Map();
     const listeners = [];
@@ -206,9 +205,12 @@
 
     function updateCounts() {
         const text = ta.value;
-        const words = util.wordCount(util.stripMarkdown(text));
-        const minutes = Math.max(1, Math.round(words / 220));
-        $('#wordCount').text(`${words.toLocaleString()} word${words === 1 ? '' : 's'} · ${text.length.toLocaleString()} characters · ${minutes} min read`);
+        const { words, images, seconds } = util.readingTime(text);
+        const $count = $('#wordCount').text(`${words.toLocaleString()} word${words === 1 ? '' : 's'} · ${text.length.toLocaleString()} character${text.length === 1 ? '' : 's'}`);
+        if (!words && !images) return;
+        const pictures = images ? `, plus time to look at ${images === 1 ? 'the image' : `${images.toLocaleString()} images`}` : '';
+        $count.append(' · ', $('<span class="reading-time"></span>').text(`${util.formatReadingTime(seconds)} read`)
+            .attr('title', `Reading time: ${words.toLocaleString()} word${words === 1 ? '' : 's'} at ${util.READING_WPM} words a minute${pictures}`));
     }
 
     function updateUndoButtons() {
@@ -636,13 +638,19 @@
             if (mode === 'preview' && !readOnly) setMode(isSmallScreen() ? 'edit' : 'split', true);
         });
 
-        // Keep editor and preview scrolled together in split view.
+        // Keep editor and preview scrolled together in split view. Moving one pane fires a scroll event on it in the
+        // next frame. That echo is ignored: passed back, rounding would nudge the pane you scrolled (or the line
+        // that typewriter scrolling just centred).
+        const syncedTo = new Map(); // pane → the scrollTop this code gave it
         const syncScroll = (from, to) => () => {
-            if (mode !== 'split' || !store.state.prefs.syncScroll || syncingScroll) return;
-            syncingScroll = true;
-            const ratio = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
-            to.scrollTop = ratio * (to.scrollHeight - to.clientHeight);
-            requestAnimationFrame(() => { syncingScroll = false; });
+            if (mode !== 'split' || !store.state.prefs.syncScroll) return;
+            const echo = syncedTo.get(from);
+            syncedTo.delete(from);
+            if (echo !== undefined && Math.abs(from.scrollTop - echo) < 1) return;
+            const top = (from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight)) * (to.scrollHeight - to.clientHeight);
+            if (Math.abs(to.scrollTop - top) < 1) return;
+            to.scrollTop = top;
+            syncedTo.set(to, to.scrollTop);
         };
         ta.addEventListener('scroll', syncScroll(ta, previewScroll), { passive: true });
         previewScroll.addEventListener('scroll', syncScroll(previewScroll, ta), { passive: true });

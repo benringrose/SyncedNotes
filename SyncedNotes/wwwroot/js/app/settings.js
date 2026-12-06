@@ -24,6 +24,7 @@
         $('#setToolbar').prop('checked', p.toolbar !== false);
         $('#setSlashCommands').prop('checked', p.slashCommands !== false);
         $('#setSyncScroll').prop('checked', p.syncScroll !== false);
+        $('#setTypewriter').val(SN.typewriter.setting());
     }
 
     // ------------------------------------------------------------------ Security
@@ -289,6 +290,7 @@
         $('#setToolbar').on('change', function () { store.setPrefs({ toolbar: this.checked }); });
         $('#setSlashCommands').on('change', function () { store.setPrefs({ slashCommands: this.checked }); });
         $('#setSyncScroll').on('change', function () { store.setPrefs({ syncScroll: this.checked }); });
+        $('#setTypewriter').on('change', function () { store.setPrefs({ typewriter: this.value }); });
 
         $('#btnPushEnable').on('click', async function () {
             $(this).prop('disabled', true);

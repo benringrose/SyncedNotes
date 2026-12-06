@@ -22,6 +22,8 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - `/link`, `/wikilink` and `/image`.
   - <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings back what you typed. `and/or` and URLs never open the menu, and you can turn it off under **Settings → Editor**.
 - **Find and replace** in the editor with <kbd>Ctrl</kbd>+<kbd>F</kbd> and <kbd>Ctrl</kbd>+<kbd>H</kbd> (<kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> on a Mac). Matches are highlighted as you type, and you can match case, match whole words or use regular expressions, with `$1` in the replacement.
+- **Focus mode** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd>) hides the sidebar and the note list. In focus mode, **typewriter scrolling** keeps the line you're writing in the middle of the screen as you type or move with the keyboard. You can have it always on or turn it off under **Settings → Editor**, or toggle it from the command palette.
+- A **word count and reading time** under the editor. The estimate uses an average reading speed of 238 words a minute, plus a few seconds for each image, and it's also shown in **Note info**.
 - **Undo and redo** that group typing by word. Note actions (archive, move, trash, pin, recolour) can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the toast's Undo button.
 - **Paste or drop images** into a note. They're stored on the device and uploaded on the next sync.
 - **Attach any other file**, such as a PDF, Word document or spreadsheet: drop it onto the note, paste it, or use the paperclip button. It appears in the preview as a download link with a file-type icon and its size. Files are only ever downloaded, never opened inside the app, and like images they work offline and are limited to 15 MB each.
