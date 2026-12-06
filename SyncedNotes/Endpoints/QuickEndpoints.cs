@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SyncedNotes.Auth;
 using SyncedNotes.Data;
 using SyncedNotes.Infrastructure;
+using SyncedNotes.Services;
 using SyncedNotes.Sync;
 
 namespace SyncedNotes.Endpoints;
@@ -98,26 +99,75 @@ public static partial class QuickEndpoints
         return Results.Created(url, new { id = note.Id, title = note.Title, url });
     }
 
+    /// <summary>
+    /// Searches live notes with the web app's query language (see <see cref="SearchQuery"/>), pinned and recently
+    /// edited first. <paramref name="tz"/> is the user's IANA or Windows time zone id for date filters (default UTC).
+    /// A filter that can't be read, such as an unknown binder, matches nothing.
+    /// </summary>
     private static async Task<IResult> SearchNotesAsync(
-        string? q, int? limit, HttpRequest http, ClaimsPrincipal principal, AppDbContext db, CancellationToken ct)
+        string? q, int? limit, string? tz, HttpRequest http, ClaimsPrincipal principal, AppDbContext db, TimeProvider time, CancellationToken ct)
     {
         var userId = principal.GetUserId();
         var take = Math.Clamp(limit ?? 20, 1, 50);
         var query = db.Notes.AsNoTracking().Where(n => n.UserId == userId && !n.IsDeleted && !n.IsArchived && n.TrashedAt == null);
+        static IQueryable<Note> Ordered(IQueryable<Note> notes) => notes.OrderByDescending(n => n.IsPinned).ThenByDescending(n => n.UpdatedAt);
+        var none = Results.Ok(Array.Empty<object>());
 
-        var text = q?.Trim() ?? "";
-        if (text.Length > 0)
+        var search = SearchQuery.Parse(q, time.GetUtcNow(), SearchQuery.FindTimeZone(tz));
+        if (search.Errors.Count > 0) return none;
+
+        foreach (var term in search.Terms)
         {
-            var pattern = $"%{EscapeLike(text)}%";
+            var pattern = $"%{EscapeLike(term)}%";
             query = query.Where(n =>
                 EF.Functions.Like(n.Title, pattern, "\\") ||
                 EF.Functions.Like(n.Content, pattern, "\\") ||
                 n.Tags.Any(t => EF.Functions.Like(t, pattern, "\\")));
         }
+        foreach (var tag in search.Tags)
+        {
+            var pattern = $"{EscapeLike(tag)}%";
+            query = query.Where(n => n.Tags.Any(t => EF.Functions.Like(t, pattern, "\\")));
+        }
+        if (search.Binders.Count > 0)
+        {
+            var binders = (await db.Binders.AsNoTracking()
+                .Where(b => b.UserId == userId && !b.IsDeleted)
+                .Select(b => new { b.Id, b.Name })
+                .ToListAsync(ct)).Select(b => (b.Id, b.Name)).ToList();
+            foreach (var name in search.Binders)
+            {
+                var ids = SearchQuery.MatchBinders(name, binders);
+                if (ids.Count == 0) return none;
+                query = query.Where(n => n.BinderId != null && ids.Contains(n.BinderId.Value));
+            }
+        }
+        if (search.Pinned)
+        {
+            query = query.Where(n => n.IsPinned);
+        }
+        foreach (var range in search.Dates)
+        {
+            var created = range.Field == SearchDateField.Created;
+            if (range.From is { } from) query = created ? query.Where(n => n.CreatedAt >= from) : query.Where(n => n.UpdatedAt >= from);
+            if (range.To is { } to) query = created ? query.Where(n => n.CreatedAt < to) : query.Where(n => n.UpdatedAt < to);
+        }
+        if (search.HasImage)
+        {
+            // SQL narrows the search to notes containing "![…](" or "<img", then each candidate is checked properly,
+            // in result order, until a page is full.
+            query = query.Where(n => EF.Functions.Like(n.Content, "%![%](%") || EF.Functions.Like(n.Content, "%<img%"));
+            var withImages = new List<Guid>(take);
+            await foreach (var candidate in Ordered(query).Select(n => new { n.Id, n.Content }).AsAsyncEnumerable().WithCancellation(ct))
+            {
+                if (!SearchQuery.ContainsImage(candidate.Content)) continue;
+                withImages.Add(candidate.Id);
+                if (withImages.Count == take) break;
+            }
+            query = query.Where(n => withImages.Contains(n.Id));
+        }
 
-        var notes = await query
-            .OrderByDescending(n => n.IsPinned)
-            .ThenByDescending(n => n.UpdatedAt)
+        var notes = await Ordered(query)
             .Take(take)
             .Select(n => new { n.Id, n.Title, Excerpt = n.Content.Substring(0, 600), n.BinderId, n.Tags, n.IsPinned, n.UpdatedAt })
             .ToListAsync(ct);
