@@ -16,6 +16,11 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.
 - GitHub-flavoured Markdown: tables, task lists you can tick in the preview, and wiki links such as `[[Another note]]`.
 - **Code blocks with syntax highlighting** (highlight.js, about 40 languages including C#, SQL, PowerShell, TypeScript and Python) and a copy button.
+- **Slash commands** for quick inserts. Type <kbd>/</kbd> at the start of a line or after a space, keep typing to filter, and press <kbd>Enter</kbd>:
+  - `/table`, `/code` (or `/sql`, `/csharp`, `/js` and so on for a highlighted block), `/todo`, `/divider`, headings, lists and quotes. `Buy milk /todo` turns the line into a checklist item.
+  - `/date`, `/longdate`, `/time` and `/now` insert today's date or the current time. The menu shows exactly what you'll get.
+  - `/link`, `/wikilink` and `/image`.
+  - <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings back what you typed. `and/or` and URLs never open the menu, and you can turn it off under **Settings → Editor**.
 - **Find and replace** in the editor with <kbd>Ctrl</kbd>+<kbd>F</kbd> and <kbd>Ctrl</kbd>+<kbd>H</kbd> (<kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> on a Mac). Matches are highlighted as you type, and you can match case, match whole words or use regular expressions, with `$1` in the replacement.
 - **Undo and redo** that group typing by word. Note actions (archive, move, trash, pin, recolour) can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the toast's Undo button.
 - **Paste or drop images** into a note. They're stored on the device and uploaded on the next sync.
@@ -223,6 +228,7 @@ Either way, this prints a fresh set of recovery codes. Sign in at `/Account/Reco
 | Lock the app | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> |
 | Settings | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
 | Undo / redo (text, or the last note action when not typing) | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
+| Insert menu: table, code block, checklist, date… | <kbd>/</kbd> at the start of a line or after a space |
 | Bold, italic, strikethrough, link, inline code | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, <kbd>Ctrl</kbd>+<kbd>K</kbd>, <kbd>Ctrl</kbd>+<kbd>`</kbd> |
 | Numbered, bulleted, checklist | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> |
 

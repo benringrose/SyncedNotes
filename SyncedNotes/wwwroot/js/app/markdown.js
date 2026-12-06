@@ -232,5 +232,18 @@
         return src;
     }
 
-    SN.markdown = { render, enhance, enhanceFileLink, toggleTask, resolveLanguage, LANGUAGE_MENU };
+    /** True when pos is inside a fenced code block (``` or ~~~), judged by the lines before pos. */
+    function inFence(src, pos) {
+        let fence = null;
+        const lines = String(src).slice(0, pos).split('\n');
+        lines.pop();
+        for (const line of lines) {
+            const m = /^\s*(```+|~~~+)/.exec(line);
+            if (!m) continue;
+            if (!fence) fence = m[1][0]; else if (m[1][0] === fence) fence = null;
+        }
+        return !!fence;
+    }
+
+    SN.markdown = { render, enhance, enhanceFileLink, toggleTask, resolveLanguage, inFence, LANGUAGE_MENU, LANGUAGE_ALIASES };
 })();

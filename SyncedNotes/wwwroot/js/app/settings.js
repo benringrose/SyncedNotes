@@ -22,6 +22,7 @@
         $('#setFontSize').val(String(p.fontSize || 15));
         $('#setSpellcheck').prop('checked', p.spellcheck !== false);
         $('#setToolbar').prop('checked', p.toolbar !== false);
+        $('#setSlashCommands').prop('checked', p.slashCommands !== false);
         $('#setSyncScroll').prop('checked', p.syncScroll !== false);
     }
 
@@ -286,6 +287,7 @@
         $('#setFontSize').on('change', function () { store.setPrefs({ fontSize: Number(this.value) }); });
         $('#setSpellcheck').on('change', function () { store.setPrefs({ spellcheck: this.checked }); });
         $('#setToolbar').on('change', function () { store.setPrefs({ toolbar: this.checked }); });
+        $('#setSlashCommands').on('change', function () { store.setPrefs({ slashCommands: this.checked }); });
         $('#setSyncScroll').on('change', function () { store.setPrefs({ syncScroll: this.checked }); });
 
         $('#btnPushEnable').on('click', async function () {

@@ -897,6 +897,49 @@ kbd {
 [data-bs-theme="dark"] .md-highlights mark { background: rgba(250, 204, 21, 0.3); }
 [data-bs-theme="dark"] .md-highlights mark.current { background: rgba(249, 115, 22, 0.5); box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.9); }
 
+/* ---------- Slash commands (type / in the editor); slash.js places the menu at the slash ---------- */
+.slash-menu {
+    position: fixed;
+    z-index: 1050; /* over the app, under dialogs */
+    width: 320px;
+    max-width: calc(100vw - 16px);
+    max-height: 360px;
+    display: flex;
+    flex-direction: column;
+    background: var(--sn-surface);
+    border: 1px solid var(--sn-border);
+    border-radius: 10px;
+    box-shadow: var(--sn-shadow-md);
+    overflow: hidden;
+}
+
+.slash-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 5px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.slash-group { padding: 6px 8px 3px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--sn-muted); }
+.slash-item { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 7px; cursor: pointer; font-size: 0.875rem; }
+.slash-item.active { background: var(--sn-active); }
+.slash-item .si-icon {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--sn-border);
+    border-radius: 7px;
+    background: var(--sn-surface-2);
+    color: var(--sn-muted);
+    font-size: 1rem;
+}
+
+.slash-item.active .si-icon { color: var(--sn-accent); border-color: color-mix(in srgb, var(--sn-accent) 35%, var(--sn-border)); }
+.slash-item .si-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.slash-item .si-title, .slash-item .si-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slash-item.active .si-title { color: var(--sn-accent); }
+.slash-item .si-sub { color: var(--sn-muted); font-size: 0.78rem; }
+.slash-item .si-key { flex: 0 0 auto; color: var(--sn-muted); font-family: var(--mono-font); font-size: 0.72rem; }
+.slash-footer { flex: 0 0 auto; display: flex; gap: 12px; padding: 5px 12px; border-top: 1px solid var(--sn-border); color: var(--sn-muted); font-size: 0.7rem; white-space: nowrap; }
+.slash-footer kbd { font-size: 0.95em; }
+@media (hover: none) { .slash-footer { display: none; } } /* touch: you tap an item */
+
 .editor-footer {
     display: flex;
     align-items: center;
@@ -1234,7 +1277,7 @@ body.dragging-note .sidebar [data-drop] { outline: 1px dashed transparent; }
 @media print {
     body.app-body { overflow: visible; background: #fff; }
     .sidebar, .list-pane, .pane-resizer, .editor-header, .md-toolbar, .editor-tags, .editor-footer,
-    .editor-input-wrap, .toast-stack, .fab, .note-icon-btn, .editor-banner { display: none !important; }
+    .editor-input-wrap, .toast-stack, .slash-menu, .fab, .note-icon-btn, .editor-banner { display: none !important; }
     .app, .editor-pane, .editor, .editor-body { display: block !important; height: auto !important; overflow: visible !important; }
     .editor-preview-wrap { display: block !important; border: 0 !important; overflow: visible !important; }
     .editor-preview-wrap .markdown-body { padding: 0 !important; max-width: none; }
