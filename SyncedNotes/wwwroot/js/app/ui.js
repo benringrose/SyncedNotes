@@ -236,7 +236,8 @@
         } catch {
             const ta = Object.assign(document.createElement('textarea'), { value: text });
             ta.style.cssText = 'position:fixed;opacity:0';
-            document.body.appendChild(ta);
+            // Inside an open dialog, or its focus trap takes the focus (and the selection) straight back.
+            ($('.modal.show').last()[0] || document.body).appendChild(ta);
             ta.select();
             const ok = document.execCommand('copy');
             ta.remove();
@@ -252,6 +253,40 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    /** Styles a copy of a textarea's text needs to wrap exactly like the textarea (find highlights, caret position, typewriter scrolling). */
+    const TEXT_LAYOUT_PROPS = [
+        'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontKerning',
+        'fontFeatureSettings', 'fontVariationSettings', 'fontVariantLigatures', 'lineHeight', 'letterSpacing',
+        'wordSpacing', 'textIndent', 'textTransform', 'textRendering', 'tabSize', 'direction',
+        'whiteSpace', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    ];
+    let caretMirror = null;
+
+    /**
+     * Where the character at pos in a textarea is drawn, in viewport coordinates ({ top, bottom, left }).
+     * A textarea can't report this, so a hidden copy of the text up to pos is laid out the same way and measured.
+     */
+    function caretRect(textarea, pos) {
+        if (!caretMirror) {
+            caretMirror = document.createElement('div');
+            caretMirror.setAttribute('aria-hidden', 'true');
+            caretMirror.style.cssText = 'position:absolute;top:0;left:-10000px;visibility:hidden;overflow:hidden;box-sizing:border-box;';
+            document.body.appendChild(caretMirror);
+        }
+        const cs = getComputedStyle(textarea);
+        for (const prop of TEXT_LAYOUT_PROPS) caretMirror.style[prop] = cs[prop];
+        caretMirror.style.width = `${textarea.clientWidth}px`;
+        caretMirror.textContent = textarea.value.slice(0, pos);
+        const marker = caretMirror.appendChild(document.createElement('span'));
+        marker.textContent = '\u200b'; // zero-width space
+        const box = textarea.getBoundingClientRect();
+        const top = box.top + textarea.clientTop + marker.offsetTop - textarea.scrollTop;
+        const left = box.left + textarea.clientLeft + marker.offsetLeft - textarea.scrollLeft;
+        const height = marker.offsetHeight;
+        caretMirror.textContent = ''; // don't keep a copy of the note in the page
+        return { top, bottom: top + height, left };
     }
 
     function formatShortcut(text) {
@@ -320,8 +355,8 @@
     });
 
     SN.ui = {
-        COLORS, ICONS, EMOJI, isMac,
+        COLORS, ICONS, EMOJI, isMac, TEXT_LAYOUT_PROPS,
         toast, confirm, prompt, contextMenu, closeContextMenu, pickStyle,
-        iconHtml, colorClass, isTyping, copyText, download, formatShortcut, api, modal,
+        iconHtml, colorClass, isTyping, copyText, download, formatShortcut, api, modal, caretRect,
     };
 })(jQuery);

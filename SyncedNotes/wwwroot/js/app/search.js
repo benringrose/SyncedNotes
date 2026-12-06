@@ -1,242 +1,230 @@
-/* SyncedNotes – note search: typo-tolerant matching, recent searches, and the search box. */
+/*
+ * SyncedNotes – the search box's query language.
+ *
+ *   words              every word appears in the title, content or tags (allowing for typos, see below)
+ *   "exact phrase"     the words appear together, in this order
+ *   #tag               tagged with a tag that starts with "tag"
+ *   binder:Work        in the binder called Work, or else in binders whose name starts with it
+ *                      (quote names with spaces: binder:"Side projects")
+ *   is:pinned          pinned notes
+ *   has:image          notes that contain an image
+ *   created:…          created on a date, between dates, or before or after one (see parseDateRange)
+ *   updated:…          last edited on a date, between dates, or before or after one
+ *
+ * All terms must match. Operator names and values are case-insensitive. A filter that can't be read
+ * (an unknown binder, is:something, a bad date) matches nothing and explains why in `errors`.
+ *
+ * Words and #tags forgive typos (fuzzy.js): a note that only matches with typos is a close match, listed after the
+ * exact matches. Phrases and the other filters are always exact.
+ *
+ * The integration API implements the same language on the server (Services/SearchQuery.cs), without typos.
+ */
 (function (root) {
     'use strict';
     const SN = (root.SN = root.SN || {});
 
-    // ------------------------------------------------------------------ Matching
-    //
-    // A search is split into words and a note matches when every word does; "#word" filters by tag instead.
-    // A word matches exactly when it appears anywhere in the title, content or tags (a "#tag" when a tag starts with
-    // it). Otherwise it can still match a word in the note that differs by a typo: a wrong, missing or extra letter,
-    // or two letters swapped. Words of 4–7 letters allow one typo and longer words two; shorter words and words with
-    // digits must be exact. Accents never count as typos, so "cafe" finds "café".
-    //
-    // Exact matches are listed first; notes that only match with typos are listed after them as close matches.
+    const KEYS = new Set(['binder', 'is', 'has', 'created', 'updated']);
+    const KEY = /([a-z]+):/iy;
+    const SPACE = /\s/;
+    // A Markdown image with a destination, or an HTML <img>.
+    const IMAGE = /!\[[^\]]*\]\(\s*[^\s)]|<img\b/i;
+    const DATE = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/;
+    const RELATIVE = /^(\d{1,3})([hdwmy])$/;
+    // A comparison or range that is still being typed, such as "created:>" or "created:2026-01-01..".
+    const INCOMPLETE = /^(?:[<>]=?|\.\.?|\*)$/;
 
-    const TOKEN_RE = /[\p{L}\p{N}]+/gu;
-    const SINGLE_WORD_RE = /^[\p{L}\p{N}]+$/u;
-    const DIGIT_RE = /\p{N}/u;
-    const MARK_RE = /\p{M}/gu;
-    const NON_ASCII_RE = /[^\x00-\x7f]/;
-
-    const foldCache = new Map();
-
-    /** Removes accents from lower-case text: "café" → "cafe". */
-    function fold(text) {
-        if (!NON_ASCII_RE.test(text)) return text;
-        let folded = foldCache.get(text);
-        if (folded === undefined) {
-            folded = text.normalize('NFD').replace(MARK_RE, '').normalize('NFC');
-            if (foldCache.size >= 50000) foldCache.clear();
-            foldCache.set(text, folded);
-        }
-        return folded;
-    }
-
-    /** How many typos a search word may contain. */
-    function typosAllowed(word) {
-        if (DIGIT_RE.test(word)) return 0;
-        const length = Array.from(word).length;
-        return length >= 8 ? 2 : length >= 4 ? 1 : 0;
-    }
-
-    /**
-     * The fewest typos (Damerau–Levenshtein edits: a wrong, missing or extra letter, or two neighbours swapped) that
-     * turn the search word `a` into the note's word `b`, or into the start of `b` when that is at least as long as `a`,
-     * so a word still being typed can match ("meetin" → "meetings"). Returns max + 1 once more than `max` are needed.
-     */
-    function editDistance(a, b, max) {
-        const m = a.length;
-        if (b.length < m - max) return max + 1;
-        const n = Math.min(b.length, m + max);
-        let before = new Array(n + 1).fill(0);
-        let prev = new Array(n + 1);
-        let cur = new Array(n + 1);
-        for (let j = 0; j <= n; j++) prev[j] = j;
-        for (let i = 1; i <= m; i++) {
-            const ca = a.charCodeAt(i - 1);
-            cur[0] = i;
-            let rowMin = i;
-            for (let j = 1; j <= n; j++) {
-                const cb = b.charCodeAt(j - 1);
-                let v = prev[j - 1] + (ca === cb ? 0 : 1);
-                if (prev[j] + 1 < v) v = prev[j] + 1;
-                if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
-                if (i > 1 && j > 1 && ca === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === cb && before[j - 2] + 1 < v) v = before[j - 2] + 1;
-                cur[j] = v;
-                if (v < rowMin) rowMin = v;
+    /** Splits a query into tokens: { key, value, quoted, raw }. Only the known operator names are split off. */
+    function tokenize(q) {
+        const s = String(q || '');
+        const tokens = [];
+        let i = 0;
+        while (i < s.length) {
+            if (SPACE.test(s[i])) { i++; continue; }
+            const start = i;
+            let key = null;
+            KEY.lastIndex = i;
+            const m = KEY.exec(s);
+            if (m && KEYS.has(m[1].toLowerCase())) { key = m[1].toLowerCase(); i = KEY.lastIndex; }
+            let value, quoted = false;
+            if (s[i] === '"') {
+                // An unclosed quote runs to the end, so a phrase matches while it's being typed.
+                const end = s.indexOf('"', i + 1);
+                value = s.slice(i + 1, end < 0 ? s.length : end);
+                i = end < 0 ? s.length : end + 1;
+                quoted = true;
+            } else {
+                let j = i;
+                while (j < s.length && !SPACE.test(s[j])) j++;
+                value = s.slice(i, j);
+                i = j;
             }
-            // Every later row is at least this row's minimum, so the answer is already known to be too large.
-            if (rowMin > max) return max + 1;
-            const spare = before;
-            before = prev;
-            prev = cur;
-            cur = spare;
+            tokens.push({ key, value, quoted, raw: s.slice(start, i) });
         }
-        let best = n === b.length ? prev[n] : max + 1;
-        for (let j = m; j <= n; j++) if (prev[j] < best) best = prev[j];
-        return Math.min(best, max + 1);
+        return tokens;
     }
 
-    function term(text) {
-        const folded = fold(text);
-        return { text, folded, typos: typosAllowed(folded), singleWord: SINGLE_WORD_RE.test(folded) };
+    /** Binders named `name` (lower-case), or if there are none, binders whose name starts with it. */
+    function matchBinders(name, binders) {
+        const exact = binders.filter((b) => b.name.toLowerCase() === name);
+        const found = exact.length ? exact : binders.filter((b) => b.name.toLowerCase().startsWith(name));
+        return new Set(found.map((b) => b.id));
+    }
+
+    /** Moves a time by whole months in local time, keeping the day where the month has it (Mar 31 − 1 month = Feb 28). */
+    function addMonths(ms, months) {
+        const d = new Date(ms);
+        const day = d.getDate();
+        d.setDate(1);
+        d.setMonth(d.getMonth() + months);
+        d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+        return d.getTime();
     }
 
     /**
-     * Parses what was typed into the search box. With { tags: false } (the command palette) "#word" is an ordinary
-     * word rather than a tag filter.
+     * A date as the span of local time it covers, { start, end } in ms with `end` exclusive:
+     * YYYY-MM-DD, YYYY-MM or YYYY, today or yesterday. A relative date such as 7d is an instant (that long ago):
+     * h hours, d days, w weeks, m months, y years.
      */
-    function parse(q, opts) {
-        const text = String(q || '');
-        const tagFilters = !(opts && opts.tags === false);
-        const words = [], tags = [];
-        for (const part of text.toLowerCase().split(/\s+/)) {
-            if (!part) continue;
-            if (tagFilters && part.length > 1 && part.startsWith('#')) tags.push(term(part.slice(1)));
-            else words.push(term(part));
+    function parseDate(text, now) {
+        const n = new Date(now);
+        const day = (offset) => new Date(n.getFullYear(), n.getMonth(), n.getDate() + offset).getTime();
+        if (text === 'today') return { start: day(0), end: day(1) };
+        if (text === 'yesterday') return { start: day(-1), end: day(0) };
+
+        let m = RELATIVE.exec(text);
+        if (m) {
+            const k = Number(m[1]);
+            const hour = 3600e3;
+            const at = { h: now - k * hour, d: now - k * 24 * hour, w: now - k * 7 * 24 * hour, m: addMonths(now, -k), y: addMonths(now, -12 * k) }[m[2]];
+            return { start: at, end: at, instant: true };
         }
-        const key = `${tagFilters ? 't' : 'w'}\u0001${words.map((w) => w.text).join(' ')}\u0001${tags.map((t) => t.text).join(' ')}`;
-        return { text, words, tags, key, empty: !words.length && !tags.length };
-    }
 
-    // What the matcher keeps per note, rebuilt when the note's text changes. Tokens are only split out when a word
-    // isn't found exactly, and the last result is kept so the list can ask again for the words to highlight.
-    const entries = new Map();
-
-    function makeEntry(title, content, tags) {
-        const tagText = tags.join(' ').toLowerCase();
-        return {
-            title, content, tagText,
-            hay: `${title}\n${content}`.toLowerCase() + `\n${tagText}`,
-            tags: tags.map((t) => String(t).toLowerCase()),
-            tokens: null, ascii: null, key: null, result: null,
-        };
-    }
-
-    function entryFor(note) {
-        const title = note.title || '', content = note.content || '', tags = note.tags || [];
-        let e = entries.get(note.id);
-        if (e && e.title === title && e.content === content && e.tagText === tags.join(' ').toLowerCase()) {
-            e.content = content; // adopt the current string, so the next comparison is by reference
-            return e;
+        m = DATE.exec(text);
+        if (!m) return null;
+        const y = Number(m[1]);
+        const mo = m[2] ? Number(m[2]) : null;
+        const d = m[3] ? Number(m[3]) : null;
+        if (y < 1000 || (mo !== null && (mo < 1 || mo > 12))) return null;
+        if (d !== null) {
+            if (d < 1 || d > new Date(y, mo, 0).getDate()) return null;
+            return { start: new Date(y, mo - 1, d).getTime(), end: new Date(y, mo - 1, d + 1).getTime() };
         }
-        e = makeEntry(title, content, tags);
-        entries.set(note.id, e);
-        return e;
+        if (mo !== null) return { start: new Date(y, mo - 1, 1).getTime(), end: new Date(y, mo, 1).getTime() };
+        return { start: new Date(y, 0, 1).getTime(), end: new Date(y + 1, 0, 1).getTime() };
     }
 
-    const isAscii = (e) => (e.ascii === null ? (e.ascii = !NON_ASCII_RE.test(e.hay)) : e.ascii);
-
-    // Every word seen in the notes gets a number, so a note's words are a list of numbers and the typos between a
-    // search word and each of them fit in a flat array. That keeps searching thousands of notes quick as you type.
-    const VOCABULARY_LIMIT = 250000;
-    const UNKNOWN = 255;
-    const vocabulary = new Map();
-    const wordList = [];
-    let seen = new Int32Array(4096);
-    let stamp = 0;
-
-    function forgetVocabulary() {
-        vocabulary.clear();
-        wordList.length = 0;
-        seen = new Int32Array(4096);
-        for (const e of entries.values()) e.tokens = null;
-        distanceCaches.clear();
+    /**
+     * The value of created: or updated:, as { from, to } in ms (from inclusive, to exclusive), or null if it can't be read.
+     *   DATE                          during that day, month or year; for a relative date, since then (updated:7d)
+     *   >DATE  >=DATE  <DATE  <=DATE  after, on or after, before, on or before (created:<1y: more than a year ago)
+     *   A..B   A..   ..B              from A to B inclusive, with an open end left empty or written as *
+     */
+    function parseDateRange(value, now) {
+        const cmp = /^([<>]=?)(.+)$/.exec(value);
+        if (cmp) {
+            const d = parseDate(cmp[2], now);
+            if (!d) return null;
+            switch (cmp[1]) {
+                case '>': return { from: d.end, to: Infinity };
+                case '>=': return { from: d.start, to: Infinity };
+                case '<': return { from: -Infinity, to: d.start };
+                default: return { from: -Infinity, to: d.end };
+            }
+        }
+        const dots = value.indexOf('..');
+        if (dots >= 0) {
+            const open = (s) => s === '' || s === '*';
+            const a = value.slice(0, dots), b = value.slice(dots + 2);
+            const from = open(a) ? null : parseDate(a, now);
+            const to = open(b) ? null : parseDate(b, now);
+            if ((!open(a) && !from) || (!open(b) && !to)) return null;
+            return { from: from ? from.start : -Infinity, to: to ? to.end : Infinity };
+        }
+        const d = parseDate(value, now);
+        if (!d) return null;
+        return d.instant ? { from: d.start, to: Infinity } : { from: d.start, to: d.end };
     }
 
-    /** The note's distinct words, as numbers. */
-    function tokensOf(e) {
-        if (e.tokens) return e.tokens;
-        const found = e.hay.match(TOKEN_RE) || [];
-        // Words of edited or deleted notes stay numbered; start afresh once there are far too many.
-        if (wordList.length + found.length > VOCABULARY_LIMIT) forgetVocabulary();
-        const ids = [];
-        stamp++;
-        for (const t of found) {
-            let id = vocabulary.get(t);
-            if (id === undefined) {
-                id = wordList.length;
-                wordList.push(t);
-                vocabulary.set(t, id);
-                if (id >= seen.length) {
-                    const grown = new Int32Array(seen.length * 2);
-                    grown.set(seen);
-                    seen = grown;
+    /** Splits a query at spaces only: every part is a plain word. */
+    const plainTokens = (q) => String(q || '').split(/\s+/).filter(Boolean).map((value) => ({ key: null, value, quoted: false, raw: value }));
+
+    /**
+     * Parses a query. ctx.binders (the live binders) resolves binder: names and ctx.now anchors relative dates.
+     * With ctx.operators false (the command palette) every part of the query is a plain word: no phrases, #tags or filters.
+     * `terms` holds the lower-case words and phrases, and `words` the same ready to match (see fuzzy.js); `tags` and
+     * `tagWords` likewise. `active` says whether the query filters anything at all.
+     */
+    function parse(q, ctx) {
+        ctx = ctx || {};
+        const now = ctx.now || Date.now();
+        const operators = ctx.operators !== false;
+        const out = { terms: [], tags: [], binders: [], pinned: false, image: false, dates: [], errors: [], words: [], tagWords: [] };
+        for (const t of operators ? tokenize(q) : plainTokens(q)) {
+            if (!t.key) {
+                const v = t.value.toLowerCase();
+                if (operators && !t.quoted && v.startsWith('#')) {
+                    if (v.length > 1) { out.tags.push(v.slice(1)); out.tagWords.push(SN.fuzzy.word(v.slice(1))); }
+                } else if (v.trim()) {
+                    out.terms.push(v);
+                    out.words.push(SN.fuzzy.word(v, t.quoted));
+                }
+                continue;
+            }
+            const value = t.value.trim().toLowerCase();
+            if (!value) continue; // still being typed, e.g. "binder:"
+            switch (t.key) {
+                case 'binder': {
+                    const ids = matchBinders(value, ctx.binders || []);
+                    if (ids.size) out.binders.push(ids);
+                    else out.errors.push(`There's no binder called “${t.value.trim()}”.`);
+                    break;
+                }
+                case 'is':
+                    if (value === 'pinned') out.pinned = true;
+                    else out.errors.push(`“${t.raw}” isn't a search filter. Try is:pinned.`);
+                    break;
+                case 'has':
+                    if (value === 'image') out.image = true;
+                    else out.errors.push(`“${t.raw}” isn't a search filter. Try has:image.`);
+                    break;
+                default: { // created, updated
+                    if (INCOMPLETE.test(value)) break;
+                    const range = parseDateRange(value, now);
+                    if (range) { out.dates.push({ field: t.key === 'created' ? 'createdAt' : 'updatedAt', ...range }); break; }
+                    const y = new Date(now).getFullYear();
+                    out.errors.push(`Can't read the date in “${t.raw}”. Try ${t.key}:${y}-01-31, `
+                        + `${t.key}:>=${y}-01-01, ${t.key}:${y}-01-01..${y}-03-31 or ${t.key}:7d.`);
                 }
             }
-            if (seen[id] !== stamp) {
-                seen[id] = stamp;
-                ids.push(id);
-            }
         }
-        return (e.tokens = Int32Array.from(ids));
+        out.active = !!(out.terms.length || out.tags.length || out.binders.length || out.pinned || out.image || out.dates.length || out.errors.length);
+        // Identifies the words and tags, for remembering each note's last match (see match).
+        out.key = JSON.stringify([out.words.map((w) => [w.text, w.exact]), out.tags]);
+        return out;
     }
 
-    // Typos between each of the last few search words and every numbered word (UNKNOWN until needed). Each keystroke
-    // changes only the last search word, and most notes share most of their words.
-    const distanceCaches = new Map();
-
-    function distancesFor(w) {
-        const key = `${w.folded}\u0001${w.typos}`;
-        let cache = distanceCaches.get(key);
-        if (cache) {
-            distanceCaches.delete(key);
-        } else {
-            cache = { typos: new Uint8Array(0) };
-            if (distanceCaches.size >= 8) distanceCaches.delete(distanceCaches.keys().next().value);
-        }
-        distanceCaches.set(key, cache);
-        if (cache.typos.length < wordList.length) {
-            const grown = new Uint8Array(Math.max(wordList.length, cache.typos.length * 2, 1024)).fill(UNKNOWN);
-            grown.set(cache.typos);
-            cache.typos = grown;
-        }
-        return cache.typos;
+    // Whether a note has an image, remembered per note record (records are replaced when they change).
+    const imageMemo = new WeakMap();
+    function hasImage(n) {
+        const content = n.content || '';
+        const hit = imageMemo.get(n);
+        if (hit && hit.content === content) return hit.value;
+        const value = IMAGE.test(content);
+        imageMemo.set(n, { content, value });
+        return value;
     }
 
-    function matchWord(e, w) {
-        if (e.hay.includes(w.text)) return { typos: 0, terms: [w.text] };
-        if (!w.singleWord) return null;
-        // With no typos allowed, only a difference in accents is left to forgive.
-        if (!w.typos && w.folded === w.text && isAscii(e)) return null;
-        const tokens = tokensOf(e);
-        const typos = distancesFor(w);
-        const minLength = w.folded.length - w.typos; // folding never makes a word longer
-        let best = w.typos + 1;
-        const terms = [];
-        for (let i = 0; i < tokens.length; i++) {
-            const id = tokens[i];
-            let d = typos[id];
-            if (d === UNKNOWN) {
-                const token = wordList[id];
-                d = token.length < minLength ? w.typos + 1 : editDistance(w.folded, fold(token), w.typos);
-                typos[id] = d;
-            }
-            if (d > w.typos) continue;
-            if (d < best) best = d;
-            terms.push(wordList[id]);
-        }
-        return terms.length ? { typos: best, terms } : null;
-    }
-
-    function matchTag(e, w) {
-        if (e.tags.some((t) => t.startsWith(w.text))) return { typos: 0 };
-        let best = w.typos + 1;
-        for (const t of e.tags) best = Math.min(best, editDistance(w.folded, fold(t), w.typos));
-        return best <= w.typos ? { typos: best } : null;
-    }
-
-    function evaluate(e, query) {
+    /** How the words and tags match a note's text (a fuzzy.js entry), or null if one of them doesn't. */
+    function evaluate(e, p) {
         let typos = 0;
         const terms = new Set();
-        for (const w of query.tags) {
-            const m = matchTag(e, w);
+        for (const w of p.tagWords) {
+            const m = SN.fuzzy.matchTag(e, w);
             if (!m) return null;
             typos += m.typos;
         }
-        for (const w of query.words) {
-            const m = matchWord(e, w);
+        for (const w of p.words) {
+            const m = SN.fuzzy.matchWord(e, w);
             if (!m) return null;
             typos += m.typos;
             m.terms.forEach((t) => terms.add(t));
@@ -245,227 +233,43 @@
     }
 
     const EVERYTHING = Object.freeze({ exact: true, typos: 0, terms: Object.freeze([]) });
+    const hasText = (p) => p.words.length > 0 || p.tagWords.length > 0;
 
     /**
-     * How a note matches a parsed search, or null when it doesn't. `exact` is false when it only matches with typos
-     * (`typos` counts them), and `terms` are the words to highlight, as they appear in the note (in lower case).
+     * How a note matches a parsed query, or null when it doesn't. `exact` is false when it only matches with typos
+     * (`typos` counts them), and `terms` are the words and phrases to highlight, as they appear in the note (in lower case).
      */
-    function match(note, query) {
-        if (query.empty) return EVERYTHING;
-        const e = entryFor(note);
-        if (e.key !== query.key) {
-            e.key = query.key;
-            e.result = evaluate(e, query);
+    function match(n, p) {
+        if (!p.active) return EVERYTHING;
+        if (p.errors.length) return null;
+        if (p.pinned && !n.pinned) return null;
+        for (const ids of p.binders) if (!ids.has(n.binderId)) return null;
+        for (const r of p.dates) {
+            const v = n[r.field];
+            if (!(v >= r.from && v < r.to)) return null;
         }
-        return e.result;
+        let result = EVERYTHING;
+        if (hasText(p)) {
+            // Asked again for each note on every render (and for highlighting), so the last answer is kept.
+            const e = SN.fuzzy.entry(n);
+            if (e.key !== p.key) {
+                e.key = p.key;
+                e.result = evaluate(e, p);
+            }
+            result = e.result;
+            if (!result) return null;
+        }
+        if (p.image && !hasImage(n)) return null;
+        return result;
     }
 
-    /** Like match(), for a short text such as a title. */
-    function matchText(text, query) {
-        return query.empty ? EVERYTHING : evaluate(makeEntry(String(text || ''), '', []), query);
+    /** Whether a note matches a parsed query, exactly or with typos. */
+    const matches = (n, p) => match(n, p) !== null;
+
+    /** How a short text such as a title matches the words of a parsed query (its filters are ignored). */
+    function matchText(text, p) {
+        return hasText(p) ? evaluate(SN.fuzzy.textEntry(text), p) : EVERYTHING;
     }
 
-    /** Forgets notes that no longer exist (notes: the store's Map of id → note). */
-    function prune(notes) {
-        if (entries.size <= notes.size) return;
-        for (const id of entries.keys()) {
-            const n = notes.get(id);
-            if (!n || n.deleted) entries.delete(id);
-        }
-    }
-
-    // ------------------------------------------------------------------ Recent searches
-    // Kept on this device only, in IndexedDB, so they're removed with everything else on sign-out.
-
-    const RECENT_KEY = 'recentSearches';
-    const RECENT_MAX = 8;
-    let recentList = [];
-    let recentWrites = Promise.resolve();
-
-    const cleanSearch = (q) => String(q || '').trim().replace(/\s+/g, ' ').slice(0, 200);
-    const validList = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string' && s).slice(0, RECENT_MAX) : null);
-
-    /** Applies a change in memory straight away, then to the stored list, which another tab may have changed. */
-    function updateRecent(change) {
-        recentList = change(recentList).slice(0, RECENT_MAX);
-        const write = async () => {
-            let stored = null;
-            try { stored = validList(await SN.db.getMeta(RECENT_KEY)); } catch { /* use the list in memory */ }
-            recentList = change(stored || recentList).slice(0, RECENT_MAX);
-            await SN.db.setMeta(RECENT_KEY, recentList);
-        };
-        recentWrites = recentWrites.then(write, write).catch(() => { /* storage unavailable: memory only */ });
-        return recentWrites;
-    }
-
-    const recent = {
-        list: () => recentList.slice(),
-
-        /** Reads the stored list (another tab may have added to it). */
-        async load() {
-            await recentWrites;
-            try { recentList = validList(await SN.db.getMeta(RECENT_KEY)) || []; } catch { /* keep the list in memory */ }
-            return recent.list();
-        },
-
-        /** Puts a search at the top of the list. */
-        add(q) {
-            const text = cleanSearch(q);
-            if (!text) return recentWrites;
-            const key = text.toLowerCase();
-            return updateRecent((list) => [text, ...list.filter((s) => s.toLowerCase() !== key)]);
-        },
-
-        remove(q) { return updateRecent((list) => list.filter((s) => s !== q)); },
-        clear() { return updateRecent(() => []); },
-    };
-
-    // ------------------------------------------------------------------ Search box
-    // The box filters the note list as you type. While it's focused and empty, it lists recent searches below it
-    // (a combobox): arrow keys choose one, Enter runs it, Delete forgets it.
-
-    let box = null;
-
-    /** Sets up the search box; call once the app's markup is on the page. */
-    function initBox() {
-        const $ = root.jQuery;
-        const { store, util } = SN;
-        const esc = util.escapeHtml;
-        const input = document.getElementById('searchInput');
-        const $panel = $('#recentSearches');
-        const $list = $('#recentSearchList');
-        let shown = [];
-        let active = -1;
-
-        const setSearchSoon = util.debounce((q) => store.setSearch(q), 120);
-        const isOpen = () => !$panel.prop('hidden');
-
-        function renderRecent() {
-            shown = recent.list();
-            active = -1;
-            input.removeAttribute('aria-activedescendant');
-            $list.html(shown.map((q, i) => `<li class="recent-item" role="option" id="recentSearch-${i}" data-index="${i}" aria-selected="false">
-                <i class="bi bi-clock-history" aria-hidden="true"></i><span class="recent-text">${esc(q)}</span>
-                <button type="button" class="btn btn-icon btn-sm recent-remove" data-remove="${i}" tabindex="-1" title="Remove (Delete)" aria-hidden="true"><i class="bi bi-x-lg"></i></button>
-            </li>`).join(''));
-        }
-
-        function close() {
-            if (!isOpen()) return;
-            $panel.prop('hidden', true);
-            input.setAttribute('aria-expanded', 'false');
-            input.removeAttribute('aria-activedescendant');
-            active = -1;
-        }
-
-        function open() {
-            const wanted = document.activeElement === input && !input.value && recent.list().length && !(SN.lock && SN.lock.isLocked());
-            if (!wanted) { close(); return; }
-            renderRecent();
-            $panel.prop('hidden', false);
-            input.setAttribute('aria-expanded', 'true');
-        }
-
-        function setActive(i) {
-            if (!shown.length) return;
-            active = (i + shown.length) % shown.length;
-            const $items = $list.children('.recent-item').removeClass('active').attr('aria-selected', 'false');
-            const el = $items.eq(active).addClass('active').attr('aria-selected', 'true')[0];
-            if (el) el.scrollIntoView({ block: 'nearest' });
-            input.setAttribute('aria-activedescendant', `recentSearch-${active}`);
-        }
-
-        function run(q) {
-            close();
-            setSearchSoon.cancel();
-            input.value = q;
-            store.setSearch(q);
-            recent.add(q);
-            input.focus();
-        }
-
-        function forget(i) {
-            const q = shown[i];
-            if (q === undefined) return;
-            recent.remove(q);
-            const keep = active;
-            open();
-            if (keep >= 0 && shown.length) setActive(Math.min(keep, shown.length - 1));
-        }
-
-        $(input).attr({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': 'recentSearchList', 'aria-expanded': 'false' })
-            .on('focus', () => {
-                open();
-                const before = JSON.stringify(recent.list());
-                recent.load().then((list) => { if (JSON.stringify(list) !== before) open(); });
-            })
-            .on('blur', close)
-            .on('input', function () {
-                setSearchSoon(this.value);
-                if (this.value) close(); else open();
-            })
-            .on('keydown', function (e) {
-                if (isOpen()) {
-                    switch (e.key) {
-                        case 'ArrowDown': e.preventDefault(); setActive(active + 1); return;
-                        case 'ArrowUp': e.preventDefault(); setActive(active < 0 ? shown.length - 1 : active - 1); return;
-                        case 'Enter': if (active >= 0) { e.preventDefault(); run(shown[active]); return; } break;
-                        case 'Delete': if (active >= 0) { e.preventDefault(); forget(active); return; } break;
-                        case 'Escape': e.preventDefault(); close(); return;
-                        default: break;
-                    }
-                }
-                if (e.key === 'Escape') {
-                    setSearchSoon.cancel();
-                    this.value = '';
-                    store.setSearch('');
-                    this.blur();
-                } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-                    e.preventDefault();
-                    setSearchSoon.flush();
-                    if (cleanSearch(this.value)) recent.add(this.value);
-                    SN.list.focusSelected();
-                }
-            });
-
-        // Keep the focus in the box while the list is used with the mouse (or by touch).
-        $panel.on('mousedown', (e) => e.preventDefault())
-            .on('mousemove', '.recent-item', function () {
-                const i = Number(this.dataset.index);
-                if (i !== active) setActive(i);
-            })
-            .on('click', '[data-remove]', function (e) {
-                e.stopPropagation();
-                forget(Number(this.dataset.remove));
-            })
-            .on('click', '.recent-item', function () { run(shown[Number(this.dataset.index)]); })
-            .on('click', '[data-recent-clear]', () => { recent.clear(); close(); });
-
-        recent.load();
-        box = {
-            /** Sets the text without waiting for a search that's still pending from typing. */
-            set(q) {
-                setSearchSoon.cancel();
-                close();
-                input.value = q;
-                store.setSearch(q);
-            },
-        };
-    }
-
-    /** Fills in the search box and searches, for links such as /?q=…, and remembers the search. */
-    function searchFor(q) {
-        if (box) box.set(q); else SN.store.setSearch(q);
-        recent.add(q);
-    }
-
-    /** Empties the search box and shows every note in the view again. */
-    function reset() {
-        if (box) box.set(''); else SN.store.setSearch('');
-    }
-
-    SN.search = {
-        parse, match, matchText, prune, editDistance, typosAllowed, fold,
-        recent, init: initBox, searchFor, reset,
-    };
+    SN.search = { parse, match, matches, matchText, prune: (notes) => SN.fuzzy.prune(notes), tokenize, parseDateRange };
 })(typeof self !== 'undefined' ? self : this);

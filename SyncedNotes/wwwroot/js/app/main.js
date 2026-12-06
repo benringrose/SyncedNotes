@@ -12,7 +12,7 @@
         const parts = location.hash.replace(/^#\/?/, '').split('/').filter((p, i) => p || i === 0).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
         let view = { type: 'all', id: null };
         let i = 0;
-        if (['pinned', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
+        if (['pinned', 'reminders', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
         else if ((parts[0] === 'binder' || parts[0] === 'tag') && parts[1]) { view = { type: parts[0], id: parts[1] }; i = 2; }
         const noteId = parts[i] === 'note' ? parts[i + 1] || null : null;
         return { view, noteId };
@@ -83,7 +83,7 @@
         closeNote() { setHash(hashFor(store.state.view), false); },
 
         go(view) {
-            SN.search.reset();
+            SN.searchBox.reset();
             setHash(hashFor(view), false);
         },
 
@@ -91,7 +91,7 @@
             await SN.editor.flush();
             const view = store.state.view;
             if (view.type === 'trash' || view.type === 'archive') history.replaceState(null, '', '#/');
-            if (store.state.search) SN.search.reset();
+            if (store.state.search) SN.searchBox.reset();
             if (view.type === 'trash' || view.type === 'archive') applyRoute();
             const note = await store.createNote(init || {});
             createdHere.add(note.id);
@@ -110,11 +110,21 @@
 
         focusSearch() {
             if (window.matchMedia('(max-width: 767.98px)').matches && SN.editor.currentId()) app.closeNote();
-            document.body.classList.remove('focus-mode');
+            app.setFocusMode(false);
             // Focus synchronously so keys typed straight after "/" land in the box.
             const input = document.getElementById('searchInput');
             input.focus();
             input.select();
+        },
+
+        isFocusMode: () => document.body.classList.contains('focus-mode'),
+
+        /** Focus mode hides the sidebar and the note list. Triggers 'sn:focusmode' on the document when it changes. */
+        setFocusMode(on) {
+            on = !!on;
+            if (on === app.isFocusMode()) return;
+            document.body.classList.toggle('focus-mode', on);
+            $(document).trigger('sn:focusmode', [on]);
         },
 
         toggleSidebar() {
@@ -140,6 +150,7 @@
 
         async clearLocalData() {
             try { await db.wipe(); } catch { /* ignore */ }
+            await SN.reminders.forgetBrowserSubscription();
             await SN.pwa.clearCaches();
             try { sessionStorage.clear(); } catch { /* ignore */ }
         },
@@ -229,7 +240,7 @@
         if (params.has('q')) {
             const q = params.get('q') || '';
             clean();
-            SN.search.searchFor(q);
+            SN.searchBox.searchFor(q);
         }
         if (params.get('recovered') === '1') {
             clean();
@@ -271,8 +282,64 @@
             .html(`<i class="bi ${icon}"></i><span>${util.escapeHtml(text)}</span>`);
     }
 
+    // ------------------------------------------------------------------ Search filters menu
+    /** The filters offered next to the search box. `insert` is added to the search; "|" marks where the caret goes. */
+    function searchFilterItems() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const month = `${y}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        return [
+            { header: 'Search for' },
+            { insert: '"|"', code: '"exact phrase"', text: 'Words together, in this order' },
+            { insert: '#|', code: '#tag', text: 'Notes with a tag' },
+            { insert: 'binder:|', code: 'binder:Work', text: 'Notes in a binder. Quote names with spaces.' },
+            { insert: 'is:pinned', code: 'is:pinned', text: 'Pinned notes' },
+            { insert: 'has:image', code: 'has:image', text: 'Notes with images' },
+            { header: 'Dates' },
+            { insert: 'updated:today', code: 'updated:today', text: 'Edited today' },
+            { insert: 'updated:7d', code: 'updated:7d', text: 'Edited in the last 7 days' },
+            { insert: `created:${month}`, code: `created:${month}`, text: 'Created this month' },
+            { insert: `created:${y}-01-01..${y}-03-31`, code: `created:${y}-01-01..${y}-03-31`, text: 'Created between two dates' },
+            { insert: `updated:<${y}-01-01`, code: `updated:<${y}-01-01`, text: `Last edited before ${y}` },
+        ];
+    }
+
+    function renderSearchFilters() {
+        const esc = util.escapeHtml;
+        const y = new Date().getFullYear();
+        const items = searchFilterItems().map((item) => (item.header
+            ? `<h6 class="dropdown-header">${esc(item.header)}</h6>`
+            : `<button type="button" class="dropdown-item" data-search-insert="${esc(item.insert)}"><code>${esc(item.code)}</code><span>${esc(item.text)}</span></button>`));
+        $('#searchFilterMenu').html(`${items.join('')}
+            <div class="search-filter-note">Dates can be <code>${y}-05-31</code>, <code>${y}-05</code>, <code>${y}</code>, <code>today</code>,
+            <code>yesterday</code>, or a time ago such as <code>3d</code>, <code>2w</code>, <code>6m</code> or <code>1y</code>.
+            Use <code>&gt;</code>, <code>&gt;=</code>, <code>&lt;</code> and <code>&lt;=</code> for after and before, and <code>..</code> for a range.</div>`);
+    }
+
+    /** Adds a filter to the end of the search and puts the caret where the user types next. */
+    function insertSearchFilter(insert) {
+        const input = document.getElementById('searchInput');
+        const text = insert.replace('|', '');
+        const caret = insert.includes('|') ? insert.indexOf('|') : text.length;
+        const before = input.value.replace(/\s+$/, '');
+        const prefix = before ? `${before} ` : '';
+        input.value = prefix + text;
+        store.setSearch(input.value);
+        // Synchronously, so keys typed straight away land in the box. The dropdown closes afterwards (its handler
+        // is on the document) without moving focus.
+        input.focus();
+        input.setSelectionRange(prefix.length + caret, prefix.length + caret);
+    }
+
     // ------------------------------------------------------------------ Global behaviours
     function bindGlobal() {
+        // Search filters menu (the search box itself is searchbox.js).
+        $('#btnSearchFilters').closest('.dropdown').on('show.bs.dropdown', renderSearchFilters);
+        $('#searchFilterMenu').on('click', '[data-search-insert]', function () {
+            SN.searchBox.cancel();
+            insertSearchFilter(String(this.dataset.searchInsert));
+        });
+
         // Import files chosen with the picker.
         $('#importFileInput').on('change', async function () {
             const notes = await store.importFiles(Array.from(this.files || []));
@@ -283,34 +350,35 @@
             }
         });
 
-        // Drop Markdown/text files anywhere to import them (images are handled by the editor).
+        // Drop Markdown/text files anywhere to import them. Files dropped onto an open note are attached by the editor.
+        // Until the drop only the files' types are known: Markdown usually has none, or a text/ type.
         let depth = 0;
-        const isImportDrag = (dt) => dt && Array.from(dt.items || []).some((i) => i.kind === 'file' && !/^image\//.test(i.type));
+        const isFileDrag = (dt) => dt && Array.from(dt.types || []).includes('Files');
+        const mayImport = (dt) => Array.from(dt.items || []).some((i) => i.kind === 'file' && (!i.type || /^text\//.test(i.type)));
+        // Captured, because the editor stops drops it handles from reaching the window.
+        window.addEventListener('drop', () => { depth = 0; $('#appDropOverlay').prop('hidden', true); }, true);
         $(window).on('dragenter', (e) => {
-            if (!isImportDrag(e.originalEvent.dataTransfer)) return;
+            const dt = e.originalEvent.dataTransfer;
+            if (!isFileDrag(dt)) return;
             depth++;
-            $('#appDropOverlay').prop('hidden', false);
+            // Entering an element fires before leaving the previous one, so this follows the pointer.
+            $('#appDropOverlay').prop('hidden', !mayImport(dt) || SN.editor.acceptsDrop(e.target));
         }).on('dragleave', (e) => {
-            if (!isImportDrag(e.originalEvent.dataTransfer)) return;
+            if (!isFileDrag(e.originalEvent.dataTransfer)) return;
             depth = Math.max(0, depth - 1);
             if (!depth) $('#appDropOverlay').prop('hidden', true);
         }).on('dragover', (e) => {
-            const dt = e.originalEvent.dataTransfer;
-            if (dt && Array.from(dt.types || []).includes('Files')) e.preventDefault();
+            if (isFileDrag(e.originalEvent.dataTransfer)) e.preventDefault();
         }).on('drop', async (e) => {
             const dt = e.originalEvent.dataTransfer;
             if (!dt || !dt.files || !dt.files.length) return;
             e.preventDefault();
-            depth = 0;
-            $('#appDropOverlay').prop('hidden', true);
-            const files = Array.from(dt.files).filter((f) => !/^image\//.test(f.type));
-            if (!files.length) return;
-            const notes = await store.importFiles(files);
+            const notes = await store.importFiles(Array.from(dt.files));
             if (notes.length) {
                 ui.toast(`Imported ${notes.length} note${notes.length === 1 ? '' : 's'}`, { type: 'success' });
                 app.openNote(notes[0].id);
             } else {
-                ui.toast('Drop .md or .txt files to import them as notes.', { type: 'warning' });
+                ui.toast('Drop .md or .txt files here to import them as notes. To attach a file, drop it onto an open note.', { type: 'warning' });
             }
         });
 
@@ -390,7 +458,11 @@
         }
         if (fresh) {
             const localUser = await db.getMeta('userId');
-            if (localUser && localUser !== fresh.userId) await db.wipe(); // a different account used this device before
+            if (localUser && localUser !== fresh.userId) {
+                // A different account used this device before.
+                await db.wipe();
+                await SN.reminders.forgetBrowserSubscription();
+            }
             await db.setMeta('userId', fresh.userId);
             await db.setMeta('session', fresh);
         }
@@ -420,11 +492,14 @@
 
         SN.editor.init();
         SN.find.init();
+        SN.typewriter.init();
+        SN.slash.init();
         SN.list.init();
-        SN.search.init();
+        SN.searchBox.init();
         SN.sidebar.init();
         SN.commands.init();
         SN.settings.init();
+        SN.shares.init();
         bindGlobal();
         renderUser();
 
@@ -444,6 +519,7 @@
         SN.syncer.now();
         SN.pwa.init();
         SN.pwa.initLaunchQueue(handleLaunch);
+        SN.reminders.init();
         if (!fresh) SN.syncer.status = navigator.onLine ? 'error' : 'offline';
         renderSyncStatus(SN.syncer);
     }

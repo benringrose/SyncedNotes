@@ -7,6 +7,7 @@
     function viewInfo(view) {
         switch (view.type) {
             case 'pinned': return { name: 'Pinned', icon: 'bi-pin-angle' };
+            case 'reminders': return { name: 'Reminders', icon: 'bi-bell' };
             case 'unfiled': return { name: 'Unfiled', icon: 'bi-inbox' };
             case 'archive': return { name: 'Archive', icon: 'bi-archive' };
             case 'trash': return { name: 'Trash', icon: 'bi-trash3' };
@@ -28,6 +29,8 @@
             $(this).toggleClass('active', view.type === v).attr('aria-current', view.type === v ? 'page' : null)
                 .find('.count').text(c[v] || '');
         });
+        $('#navViews [data-view="reminders"]').toggleClass('has-overdue', c.overdue > 0)
+            .find('.count').attr('title', c.overdue ? `${c.overdue} due` : null);
 
         const binders = store.listBinders();
         $('#navBinders').html(binders.length ? binders.map((b) => {

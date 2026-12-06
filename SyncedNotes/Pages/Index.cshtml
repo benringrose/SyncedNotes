@@ -8,6 +8,7 @@
 <head>
     <partial name="_Head" />
     <link rel="stylesheet" href="~/css/markdown.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/export.css" id="exportCss" asp-append-version="true" />
     <title>SyncedNotes</title>
 </head>
 <body class="app-body" data-view-mode="list">
@@ -36,6 +37,7 @@
                 <ul class="nav-list" id="navViews">
                     <li><a class="nav-item" href="#/" data-view="all" data-drop="all"><i class="bi bi-journal-text"></i><span class="label">All notes</span><span class="count"></span></a></li>
                     <li><a class="nav-item" href="#/pinned" data-view="pinned" data-drop="pinned"><i class="bi bi-pin-angle"></i><span class="label">Pinned</span><span class="count"></span></a></li>
+                    <li><a class="nav-item" href="#/reminders" data-view="reminders"><i class="bi bi-bell"></i><span class="label">Reminders</span><span class="count"></span></a></li>
                     <li><a class="nav-item" href="#/unfiled" data-view="unfiled" data-drop="unfiled"><i class="bi bi-inbox"></i><span class="label">Unfiled</span><span class="count"></span></a></li>
                     <li><a class="nav-item" href="#/archive" data-view="archive" data-drop="archive"><i class="bi bi-archive"></i><span class="label">Archive</span><span class="count"></span></a></li>
                     <li><a class="nav-item" href="#/trash" data-view="trash" data-drop="trash"><i class="bi bi-trash3"></i><span class="label">Trash</span><span class="count"></span></a></li>
@@ -118,6 +120,10 @@
                     </div>
                     <ul class="recent-list" id="recentSearchList" role="listbox" aria-labelledby="recentSearchesLabel"></ul>
                 </div>
+                <div class="dropdown search-filters">
+                    <button type="button" class="btn btn-icon btn-sm" id="btnSearchFilters" data-bs-toggle="dropdown" aria-expanded="false" title="Search filters" aria-label="Search filters"><i class="bi bi-funnel"></i></button>
+                    <div class="dropdown-menu dropdown-menu-end search-filter-menu" id="searchFilterMenu"></div>
+                </div>
             </div>
             <div id="listBanner"></div>
             <div class="note-list-scroll" id="noteListScroll">
@@ -151,6 +157,9 @@
                             </button>
                             <ul class="dropdown-menu" id="binderPickerMenu"></ul>
                         </div>
+                        <button type="button" class="btn-chip reminder-chip" id="reminderChip" data-cmd="note.reminder" hidden>
+                            <i class="bi bi-bell"></i><span class="label"></span>
+                        </button>
                     </div>
                     <span class="save-status" id="saveStatus" aria-live="polite"></span>
                     <div class="editor-actions">
@@ -160,19 +169,25 @@
                             <button type="button" class="btn" data-mode="preview" title="Preview (Ctrl+E)" aria-label="Preview"><i class="bi bi-eye"></i></button>
                         </div>
                         <button type="button" class="btn btn-icon" data-cmd="note.pin" id="btnPin" title="Pin (Alt+P)" aria-label="Pin note"><i class="bi bi-pin-angle"></i></button>
+                        <button type="button" class="btn btn-icon" data-cmd="note.reminder" id="btnReminder" title="Remind me (Alt+R)" aria-label="Set a reminder"><i class="bi bi-bell"></i></button>
                         <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.style" title="Colour &amp; icon" aria-label="Colour and icon"><i class="bi bi-palette"></i></button>
                         <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.archive" id="btnArchive" title="Archive (Alt+A)" aria-label="Archive note"><i class="bi bi-archive"></i></button>
+                        <button type="button" class="btn btn-icon d-none d-sm-inline-flex" data-cmd="note.share" id="btnShare" title="Share a read-only link" aria-label="Share a read-only link"><i class="bi bi-share"></i></button>
                         <div class="dropdown">
                             <button type="button" class="btn btn-icon" data-bs-toggle="dropdown" aria-expanded="false" title="More" aria-label="More actions"><i class="bi bi-three-dots-vertical"></i></button>
                             <ul class="dropdown-menu dropdown-menu-end" id="noteMoreMenu">
                                 <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.style"><i class="bi bi-palette"></i>Colour &amp; icon</button></li>
                                 <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.archive"><i class="bi bi-archive"></i><span data-archive-label>Archive</span></button></li>
+                                <li class="d-sm-none"><button type="button" class="dropdown-item" data-cmd="note.share"><i class="bi bi-share"></i>Share read-only link…</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.duplicate"><i class="bi bi-copy"></i>Duplicate</button></li>
-                                <li><button type="button" class="dropdown-item" data-cmd="note.export"><i class="bi bi-filetype-md"></i>Download as Markdown</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.copyMarkdown"><i class="bi bi-clipboard"></i>Copy Markdown</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.copyLink"><i class="bi bi-link-45deg"></i>Copy link</button></li>
-                                <li><button type="button" class="dropdown-item" data-cmd="note.print"><i class="bi bi-printer"></i>Print</button></li>
                                 <li><button type="button" class="dropdown-item" data-cmd="note.info"><i class="bi bi-info-circle"></i>Note info</button></li>
+                                <li><hr class="dropdown-divider" /></li>
+                                <li><button type="button" class="dropdown-item" data-cmd="note.export"><i class="bi bi-filetype-md"></i>Download as Markdown</button></li>
+                                <li><button type="button" class="dropdown-item" data-cmd="note.exportHtml"><i class="bi bi-filetype-html"></i>Download as HTML</button></li>
+                                <li><button type="button" class="dropdown-item" data-cmd="note.exportPdf"><i class="bi bi-filetype-pdf"></i>Export as PDF…</button></li>
+                                <li><button type="button" class="dropdown-item" data-cmd="note.print"><i class="bi bi-printer"></i>Print…</button></li>
                                 <li><hr class="dropdown-divider" /></li>
                                 <li><button type="button" class="dropdown-item text-danger" data-cmd="note.trash"><i class="bi bi-trash3"></i>Move to trash<span class="shortcut">Alt Del</span></button></li>
                             </ul>
@@ -220,6 +235,7 @@
                     </div>
                     <button type="button" class="tb" data-md="link" title="Link (Ctrl+K)" aria-label="Link"><i class="bi bi-link-45deg"></i></button>
                     <button type="button" class="tb" data-md="image" title="Insert image" aria-label="Insert image"><i class="bi bi-image"></i></button>
+                    <button type="button" class="tb" data-md="attach" title="Attach a file, such as a PDF" aria-label="Attach a file"><i class="bi bi-paperclip"></i></button>
                     <button type="button" class="tb" data-md="table" title="Table" aria-label="Table"><i class="bi bi-table"></i></button>
                     <button type="button" class="tb" data-md="hr" title="Divider" aria-label="Divider"><i class="bi bi-dash-lg"></i></button>
                     <span class="sep"></span>
@@ -255,13 +271,13 @@
                         </div>
                         <div class="md-input-stack">
                             <div class="md-highlights" id="findHighlights" aria-hidden="true"><div class="md-highlights-inner"></div></div>
-                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images here." aria-label="Note content"></textarea>
+                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Type / to insert a table, code block, checklist or date. Paste or drop images and files here." aria-label="Note content"></textarea>
                         </div>
                     </div>
                     <div class="editor-preview-wrap" id="previewScroll">
                         <article id="notePreview" class="markdown-body" aria-label="Preview"></article>
                     </div>
-                    <div class="drop-overlay"><i class="bi bi-image"></i> Drop images to insert them</div>
+                    <div class="drop-overlay"><i class="bi bi-paperclip"></i> Drop images or files to add them to this note</div>
                 </div>
 
                 <footer class="editor-footer">
@@ -278,9 +294,14 @@
     <partial name="_AppModals" />
     <partial name="_SettingsModal" />
 
+    <div class="slash-menu" id="slashMenu" hidden>
+        <ul class="slash-list" id="slashList" role="listbox" aria-label="Insert"></ul>
+        <div class="slash-footer" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> insert</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
     <div class="toast-stack" id="toasts" aria-live="polite"></div>
     <div class="app-drop-overlay" id="appDropOverlay" hidden><i class="bi bi-file-earmark-arrow-down"></i>Drop Markdown files to import them as notes</div>
     <input type="file" id="imageFileInput" accept="image/*" multiple hidden />
+    <input type="file" id="attachFileInput" multiple hidden />
     <input type="file" id="importFileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden />
 
     <script src="~/lib/jquery/jquery.min.js" asp-append-version="true"></script>
@@ -294,18 +315,25 @@
     <script src="~/js/core/sync.js" asp-append-version="true"></script>
     <script src="~/js/core/passkeys.js" asp-append-version="true"></script>
     <script src="~/js/app/ui.js" asp-append-version="true"></script>
+    <script src="~/js/app/fuzzy.js" asp-append-version="true"></script>
     <script src="~/js/app/search.js" asp-append-version="true"></script>
+    <script src="~/js/app/searchbox.js" asp-append-version="true"></script>
     <script src="~/js/app/store.js" asp-append-version="true"></script>
     <script src="~/js/app/markdown.js" asp-append-version="true"></script>
+    <script src="~/js/app/export.js" asp-append-version="true"></script>
     <script src="~/js/app/history.js" asp-append-version="true"></script>
     <script src="~/js/app/editor.js" asp-append-version="true"></script>
     <script src="~/js/app/find.js" asp-append-version="true"></script>
+    <script src="~/js/app/typewriter.js" asp-append-version="true"></script>
+    <script src="~/js/app/slash.js" asp-append-version="true"></script>
     <script src="~/js/app/list.js" asp-append-version="true"></script>
     <script src="~/js/app/sidebar.js" asp-append-version="true"></script>
+    <script src="~/js/app/shares.js" asp-append-version="true"></script>
     <script src="~/js/app/commands.js" asp-append-version="true"></script>
     <script src="~/js/app/lock.js" asp-append-version="true"></script>
     <script src="~/js/app/settings.js" asp-append-version="true"></script>
     <script src="~/js/app/pwa.js" asp-append-version="true"></script>
+    <script src="~/js/app/reminders.js" asp-append-version="true"></script>
     <script src="~/js/app/main.js" asp-append-version="true"></script>
 </body>
 </html>

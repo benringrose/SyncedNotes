@@ -22,7 +22,9 @@
         $('#setFontSize').val(String(p.fontSize || 15));
         $('#setSpellcheck').prop('checked', p.spellcheck !== false);
         $('#setToolbar').prop('checked', p.toolbar !== false);
+        $('#setSlashCommands').prop('checked', p.slashCommands !== false);
         $('#setSyncScroll').prop('checked', p.syncScroll !== false);
+        $('#setTypewriter').val(SN.typewriter.setting());
     }
 
     // ------------------------------------------------------------------ Security
@@ -139,7 +141,7 @@
         const s = SN.app.session();
         const typed = await ui.prompt({
             title: 'Delete your account?',
-            label: `This permanently deletes your account, every note and image, on all devices. Type your username (${s.userName}) to confirm.`,
+            label: `This permanently deletes your account, every note, image and attached file, on all devices. Type your username (${s.userName}) to confirm.`,
             okText: 'Delete everything',
         });
         if (typed === null) return;
@@ -192,6 +194,42 @@
         }
     }
 
+    // ------------------------------------------------------------------ Notifications
+    async function renderNotifications() {
+        const r = SN.reminders;
+        const status = await r.pushStatus();
+        const text = {
+            on: 'Notifications are on.',
+            off: 'Notifications are off on this device.',
+            denied: 'Notifications are blocked for this site. Allow them in your browser\'s site settings, then turn them on here.',
+            unsupported: status.detail,
+            'server-off': 'Notifications are turned off on this server. Reminders still show in the app.',
+            offline: 'You\'re offline. Connect to the internet to change notification settings.',
+        }[status.state];
+        $('#pushStateText').text(text || '');
+        $('#pushStateIcon').attr('class', `bi ${status.state === 'on' ? 'bi-bell-fill text-success' : 'bi-bell-slash text-body-secondary'} fs-5`);
+        $('#btnPushEnable').prop('hidden', status.state !== 'off');
+        $('#btnPushTest, #btnPushDisable').prop('hidden', status.state !== 'on');
+
+        const $list = $('#pushDeviceList');
+        try {
+            const [info, currentId] = await Promise.all([r.loadServerInfo(true), r.subscriptionId()]);
+            const devices = info.subscriptions || [];
+            $list.html(devices.map((d) => {
+                const current = d.id === currentId;
+                const health = d.failureCount > 0 ? ` · ${d.failureCount} failed deliver${d.failureCount === 1 ? 'y' : 'ies'}` : '';
+                return `<div class="list-card-row" data-push-device="${esc(d.id)}">
+                    <i class="bi bi-${current ? 'display' : 'phone'} fs-5 text-body-secondary"></i>
+                    <div class="grow"><div class="text-truncate">${esc(d.name)}${current ? ' <span class="badge text-bg-secondary">This device</span>' : ''}</div>
+                    <div class="sub">Added ${esc(util.formatDateTime(d.createdAt))}${d.lastSuccessAt ? ` · last notified ${esc(util.formatRelative(d.lastSuccessAt))}` : ''}${esc(health)}</div></div>
+                    <button type="button" class="btn btn-icon btn-sm" data-remove-push-device title="Remove" aria-label="Remove ${esc(d.name)}"><i class="bi bi-trash3"></i></button>
+                </div>`;
+            }).join('') || '<div class="list-card-row text-body-secondary">No devices get notifications yet.</div>');
+        } catch (e) {
+            $list.html(`<div class="list-card-row text-body-secondary">${esc(e.message)}</div>`);
+        }
+    }
+
     // ------------------------------------------------------------------ Data
     async function renderData() {
         const s = SN.syncer;
@@ -215,6 +253,8 @@
     // ------------------------------------------------------------------ Wiring
     const loaders = {
         security: () => { renderLock(); loadPasskeys(); loadRecovery(); loadProfile(); },
+        notifications: renderNotifications,
+        sharing: () => SN.shares.loadSettings(),
         integrations: renderIntegrations,
         data: renderData,
     };
@@ -248,7 +288,40 @@
         $('#setFontSize').on('change', function () { store.setPrefs({ fontSize: Number(this.value) }); });
         $('#setSpellcheck').on('change', function () { store.setPrefs({ spellcheck: this.checked }); });
         $('#setToolbar').on('change', function () { store.setPrefs({ toolbar: this.checked }); });
+        $('#setSlashCommands').on('change', function () { store.setPrefs({ slashCommands: this.checked }); });
         $('#setSyncScroll').on('change', function () { store.setPrefs({ syncScroll: this.checked }); });
+        $('#setTypewriter').on('change', function () { store.setPrefs({ typewriter: this.value }); });
+
+        $('#btnPushEnable').on('click', async function () {
+            $(this).prop('disabled', true);
+            try { await SN.reminders.enablePush(); } finally { $(this).prop('disabled', false); renderNotifications(); }
+        });
+        $('#btnPushDisable').on('click', async function () {
+            $(this).prop('disabled', true);
+            try {
+                await SN.reminders.disablePush();
+                ui.toast('Notifications are off for this device.', { icon: 'bell-slash' });
+            } catch (e) { ui.toast(e.message, { type: 'danger' }); } finally { $(this).prop('disabled', false); renderNotifications(); }
+        });
+        $('#btnPushTest').on('click', async function () {
+            $(this).prop('disabled', true);
+            try {
+                await SN.reminders.sendTest();
+                ui.toast('Test notification sent. It should appear in a moment.', { type: 'success', icon: 'bell-fill' });
+            } catch (e) { ui.toast(`The test notification wasn't delivered: ${e.message}`, { type: 'danger', timeout: 9000 }); } finally {
+                $(this).prop('disabled', false);
+                renderNotifications();
+            }
+        });
+        $('#pushDeviceList').on('click', '[data-remove-push-device]', async function () {
+            const id = String($(this).closest('[data-push-device]').data('pushDevice'));
+            if (!await ui.confirm({ title: 'Stop notifications on this device?', body: 'It won\'t be alerted about reminders any more. You can turn notifications on again from that device.', okText: 'Remove', danger: true })) return;
+            try {
+                if (id === await SN.reminders.subscriptionId()) await SN.reminders.disablePush();
+                else await ui.api('DELETE', `/api/push/subscriptions/${id}`);
+            } catch (e) { ui.toast(e.message, { type: 'danger' }); }
+            renderNotifications();
+        });
 
         $('#btnAddPasskey').on('click', addPasskey);
         $('#passkeyList').on('click', '[data-rename-passkey]', async function () {
