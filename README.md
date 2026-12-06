@@ -37,7 +37,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Reorder notes and binders.
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
   - Drop images and other files onto an open note to attach them, or `.md` files anywhere else to import them.
-- Search titles, content and tags (`#tag` filters by tag), with matches highlighted.
+- **Search** titles, content and tags, with matches highlighted. Narrow it down with `"exact phrases"`, `#tag`, `binder:Work`, `is:pinned`, `has:image`, and dates such as `created:2026-05` or `updated:7d` (see [Searching](#searching)).
 - **Share a note read-only** through a public link that expires after an hour, a day, a week, a month, 90 days or a year, or never. You can change the expiry or turn the link off at any time, and see how often it has been opened.
 
 **Reminders**
@@ -235,6 +235,25 @@ Either way, this prints a fresh set of recovery codes. Sign in at `/Account/Reco
 | Numbered, bulleted, checklist | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> |
 
 On macOS, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>, and <kbd>⌃</kbd><kbd>⌥</kbd> instead of <kbd>Alt</kbd>. Press <kbd>?</kbd> in the app for the full list.
+
+### Searching
+
+The search box searches the notes in the current view (all notes, a binder, the archive and so on). A note matches only if it matches every word and filter, so `binder:Work is:pinned report` finds pinned notes in Work that mention "report". The funnel button in the search box lists the filters and adds them for you.
+
+| Search | Finds notes |
+| --- | --- |
+| `leg day` | containing both words anywhere in the title, text or tags |
+| `"leg day"` | containing the exact phrase |
+| `#health` | with a tag that starts with "health" |
+| `binder:Work` | in the Work binder. If no binder has exactly that name, binders whose name starts with it. Quote names with spaces: `binder:"Side projects"` |
+| `is:pinned` | that are pinned |
+| `has:image` | that contain an image |
+| `created:2026-05-31` | created on that day. `created:2026-05` is the whole month and `created:2026` the whole year. `today` and `yesterday` work too |
+| `updated:7d` | edited in the last 7 days. Use `h` for hours, `d` days, `w` weeks, `m` months and `y` years |
+| `created:>=2026-01-01` | created on or after a date. `>` is after, `<` before and `<=` on or before. `created:<1y` is more than a year ago |
+| `updated:2026-01-01..2026-03-31` | edited between two dates, including both. Leave out either end for an open range: `created:2026-01..` |
+
+Dates are days in your own time zone. Operator names and values aren't case-sensitive. If a filter can't be understood, such as a binder that doesn't exist or `created:2026-02-30`, nothing matches and the list explains why. The same filters work in [PowerToys](#powertoys-command-palette) search, in the integration API (`GET /api/v1/quick/notes?q=…&tz=Europe/London`) and in search links (`/?q=…`).
 
 ### Offline and sync
 

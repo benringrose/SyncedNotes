@@ -19,7 +19,7 @@ namespace SyncedNotes.CmdPal.Services;
 
 /// <summary>
 /// Client for the SyncedNotes "quick" API:
-/// <c>POST /api/v1/quick/notes</c>, <c>GET /api/v1/quick/notes?q=&amp;limit=</c>, <c>GET /api/v1/quick/binders</c>.
+/// <c>POST /api/v1/quick/notes</c>, <c>GET /api/v1/quick/notes?q=&amp;limit=&amp;tz=</c>, <c>GET /api/v1/quick/binders</c>.
 /// Every request sends <c>Authorization: Bearer &lt;token&gt;</c>. Failures surface as
 /// <see cref="SyncedNotesException"/> with a friendly message.
 /// </summary>
@@ -74,8 +74,9 @@ internal sealed class SyncedNotesClient
         }
 
         var limitText = Math.Clamp(limit, 1, 50).ToString(CultureInfo.InvariantCulture);
+        // The time zone makes date filters such as "created:2026-05" or "updated:today" mean local days.
         var queryString = text.Length > 0
-            ? $"q={Uri.EscapeDataString(text)}&limit={limitText}"
+            ? $"q={Uri.EscapeDataString(text)}&limit={limitText}&tz={Uri.EscapeDataString(LocalTimeZoneId())}"
             : $"limit={limitText}";
 
         using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(connection, NotesPath, queryString));
@@ -117,6 +118,13 @@ internal sealed class SyncedNotesClient
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/problem+json"));
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SyncedNotes-CmdPal", "0.1"));
         return client;
+    }
+
+    /// <summary>The local time zone, as an IANA id where Windows can convert it (the server understands Windows ids too).</summary>
+    private static string LocalTimeZoneId()
+    {
+        var local = TimeZoneInfo.Local;
+        return !local.HasIanaId && TimeZoneInfo.TryConvertWindowsIdToIanaId(local.Id, out var iana) ? iana : local.Id;
     }
 
     private static Uri BuildUri(ServerConnection connection, string path, string? query) =>

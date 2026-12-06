@@ -112,6 +112,10 @@
             <div class="search-box" role="search">
                 <i class="bi bi-search"></i>
                 <input type="search" id="searchInput" class="form-control" placeholder="Search notes   /" aria-label="Search notes" autocomplete="off" spellcheck="false" />
+                <div class="dropdown search-filters">
+                    <button type="button" class="btn btn-icon btn-sm" id="btnSearchFilters" data-bs-toggle="dropdown" aria-expanded="false" title="Search filters" aria-label="Search filters"><i class="bi bi-funnel"></i></button>
+                    <div class="dropdown-menu dropdown-menu-end search-filter-menu" id="searchFilterMenu"></div>
+                </div>
             </div>
             <div id="listBanner"></div>
             <div class="note-list-scroll" id="noteListScroll">
@@ -300,6 +304,7 @@
     <script src="~/js/core/sync.js" asp-append-version="true"></script>
     <script src="~/js/core/passkeys.js" asp-append-version="true"></script>
     <script src="~/js/app/ui.js" asp-append-version="true"></script>
+    <script src="~/js/app/search.js" asp-append-version="true"></script>
     <script src="~/js/app/store.js" asp-append-version="true"></script>
     <script src="~/js/app/markdown.js" asp-append-version="true"></script>
     <script src="~/js/app/history.js" asp-append-version="true"></script>

@@ -96,23 +96,8 @@
         }
     }
 
-    /** Parses the search box: words match title/content/tags, #tag filters by tag. */
-    function parseSearch(q) {
-        const tags = [], words = [];
-        String(q || '').toLowerCase().split(/\s+/).filter(Boolean).forEach((t) => {
-            if (t.startsWith('#') && t.length > 1) tags.push(t.slice(1)); else words.push(t);
-        });
-        return { tags, words };
-    }
-
-    function matchesSearch(n, parsed) {
-        if (!parsed.tags.length && !parsed.words.length) return true;
-        const noteTags = (n.tags || []).map((t) => t.toLowerCase());
-        if (!parsed.tags.every((t) => noteTags.some((nt) => nt.startsWith(t)))) return false;
-        if (!parsed.words.length) return true;
-        const hay = `${n.title || ''}\n${n.content || ''}\n${noteTags.join(' ')}`.toLowerCase();
-        return parsed.words.every((w) => hay.includes(w));
-    }
+    /** The search box parsed into filters (see search.js). */
+    const parsedSearch = () => SN.search.parse(state.search, { binders: listBinders() });
 
     function comparator(prefs) {
         const dir = prefs.sortDir === 'asc' ? 1 : -1;
@@ -124,10 +109,10 @@
         }
     }
 
-    /** Notes for the current view and search, split into pinned and other notes. */
+    /** Notes for the current view and search, split into pinned and other notes, with the parsed search. */
     function visibleNotes() {
-        const parsed = parseSearch(state.search);
-        const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && matchesSearch(n, parsed));
+        const query = parsedSearch();
+        const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && SN.search.matches(n, query));
         const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
             : state.view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
                 : comparator(state.prefs));
@@ -136,6 +121,7 @@
             pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
             others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
             total: sorted.length,
+            query,
         };
     }
 

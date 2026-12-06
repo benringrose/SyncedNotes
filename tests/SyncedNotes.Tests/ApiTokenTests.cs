@@ -37,6 +37,19 @@ public class ApiTokenTests(SyncedNotesFactory factory) : IClassFixture<SyncedNot
     private static async Task<List<JsonElement>> SearchAsync(HttpClient api, string query = "") =>
         (await api.GetJsonAsync($"/api/v1/quick/notes{query}")).EnumerateArray().ToList();
 
+    /// <summary>Asserts which notes a search finds, in any order.</summary>
+    private static async Task AssertFoundAsync(HttpClient api, string q, params Guid[] expected) =>
+        await AssertFoundAsync(api, q, "", expected);
+
+    private static async Task AssertFoundAsync(HttpClient api, string q, string extraQuery, params Guid[] expected)
+    {
+        var found = (await SearchAsync(api, $"?q={Uri.EscapeDataString(q)}{extraQuery}")).Select(r => r.GetProperty("id").GetGuid());
+        Assert.True(expected.Order().SequenceEqual(found.Order()), $"Search \"{q}\"{extraQuery} found {found.Count()} notes, expected {expected.Length}.");
+    }
+
+    private static long Ms(int year, int month, int day, int hour = 0) =>
+        new DateTimeOffset(year, month, day, hour, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
     // ------------------------------------------------------------------------------- Token management
 
     [Fact]
@@ -299,6 +312,103 @@ public class ApiTokenTests(SyncedNotesFactory factory) : IClassFixture<SyncedNot
         Assert.Equal("Heading bold and a link code", results[markdown.Id]);
         Assert.EndsWith("…", results[longNote.Id]);
         Assert.InRange(results[longNote.Id].Length, 100, 161);
+    }
+
+    [Fact]
+    public async Task Search_needs_every_word_and_matches_quoted_phrases_as_written()
+    {
+        var (_, session, api) = await NewUserWithTokenAsync();
+        var phrase = NewNote("Gym", "Leg day on Monday");
+        var scattered = NewNote("Week", "A day off, then leg stretches");
+        var oneWord = NewNote("Other", "just a day");
+        await session.PushNotesAsync(phrase, scattered, oneWord);
+
+        await AssertFoundAsync(api, "leg day", phrase.Id, scattered.Id);
+        await AssertFoundAsync(api, "\"leg day\"", phrase.Id);
+        await AssertFoundAsync(api, "\"LEG DAY\" monday", phrase.Id);
+        await AssertFoundAsync(api, "\"leg day", phrase.Id); // unclosed while typing
+        await AssertFoundAsync(api, "\"day leg\"");
+    }
+
+    [Fact]
+    public async Task Search_filters_by_tag_binder_and_pinned()
+    {
+        var (_, session, api) = await NewUserWithTokenAsync();
+        var work = NewBinder("Work");
+        var workshop = NewBinder("Workshop");
+        var side = NewBinder("Side projects");
+        var plan = NewNote("Plan", "x", binderId: work.Id, tags: ["Health"]);
+        plan.Pinned = true;
+        var bench = NewNote("Bench", "x", binderId: workshop.Id, tags: ["healthy-eating"]);
+        var idea = NewNote("App idea", "x", binderId: side.Id);
+        var loose = NewNote("Loose", "x", tags: ["other"]);
+        await session.PushAsync(binders: [work, workshop, side], notes: [plan, bench, idea, loose]);
+
+        await AssertFoundAsync(api, "#health", plan.Id, bench.Id);
+        await AssertFoundAsync(api, "#healthy", bench.Id);
+        await AssertFoundAsync(api, "binder:work", plan.Id); // an exact name wins…
+        await AssertFoundAsync(api, "binder:WO", plan.Id, bench.Id); // …otherwise names that start with it
+        await AssertFoundAsync(api, "binder:\"side projects\"", idea.Id);
+        await AssertFoundAsync(api, "is:pinned", plan.Id);
+        await AssertFoundAsync(api, "binder:wo #healthy bench", bench.Id);
+        await AssertFoundAsync(api, "binder:", plan.Id, bench.Id, idea.Id, loose.Id); // still being typed
+        await AssertFoundAsync(api, "binder:garden");
+        await AssertFoundAsync(api, "binder:work binder:workshop");
+        await AssertFoundAsync(api, "is:archived"); // not a filter: matches nothing
+    }
+
+    [Fact]
+    public async Task Search_finds_notes_with_images_and_still_fills_the_page()
+    {
+        var (_, session, api) = await NewUserWithTokenAsync();
+        var now = NowMs();
+        NoteChange Note(string title, string content, int minutesAgo)
+        {
+            var note = NewNote(title, content);
+            note.UpdatedAt = now - minutesAgo * 60_000L;
+            return note;
+        }
+        var markdown = Note("Diagram", "See ![chart](/attachments/1b9e4f7a-0000-0000-0000-000000000000) here", 30);
+        var html = Note("Html", "<img src=\"https://example.com/a.png\">", 40);
+        var older = Note("Older", "![photo](https://example.com/b.jpg)", 50);
+        // These look like images to SQL's LIKE but aren't, and they're newer than every note that has one.
+        var lookalikes = Enumerable.Range(0, 3).Select(i => Note($"Lookalike {i}", "Wow![not an image] and a [link](https://example.com)", i)).ToList();
+        var plain = Note("Plain", "no pictures", 1);
+        await session.PushNotesAsync([markdown, html, older, plain, .. lookalikes]);
+
+        await AssertFoundAsync(api, "has:image", markdown.Id, html.Id, older.Id);
+        await AssertFoundAsync(api, "has:image chart", markdown.Id);
+        var page = (await SearchAsync(api, "?q=has:image&limit=2")).Select(r => r.GetProperty("id").GetGuid());
+        Assert.Equal(new[] { markdown.Id, html.Id }, page); // the newest two
+    }
+
+    [Fact]
+    public async Task Search_filters_by_created_and_updated_dates_in_the_users_time_zone()
+    {
+        var (_, session, api) = await NewUserWithTokenAsync();
+        var day = 24 * 3600_000L;
+        // 20:00 UTC on 9 March 2025 is already 10 March in Tokyo.
+        var evening = NewNote("Evening");
+        evening.CreatedAt = Ms(2025, 3, 9, 20);
+        evening.UpdatedAt = NowMs() - 3 * day;
+        var nextDay = NewNote("Next day");
+        nextDay.CreatedAt = Ms(2025, 3, 10, 12);
+        nextDay.UpdatedAt = NowMs() - 10 * day;
+        var old = NewNote("Old");
+        old.CreatedAt = old.UpdatedAt = Ms(2024, 1, 1, 9);
+        await session.PushNotesAsync(evening, nextDay, old);
+
+        await AssertFoundAsync(api, "created:2025-03-10", nextDay.Id); // UTC by default
+        await AssertFoundAsync(api, "created:2025-03-10", "&tz=Asia%2FTokyo", evening.Id, nextDay.Id);
+        await AssertFoundAsync(api, "created:2025-03-10", "&tz=Tokyo%20Standard%20Time", evening.Id, nextDay.Id);
+        await AssertFoundAsync(api, "created:2025-03-10", "&tz=Not%2FA_Zone", nextDay.Id); // unknown zones fall back to UTC
+        await AssertFoundAsync(api, "created:2025-03", evening.Id, nextDay.Id);
+        await AssertFoundAsync(api, "created:2025-01-01..2025-03-09", evening.Id);
+        await AssertFoundAsync(api, "created:<2025", old.Id);
+        await AssertFoundAsync(api, "created:>=2025 updated:7d", evening.Id);
+        await AssertFoundAsync(api, "updated:..2024-12-31", old.Id);
+        await AssertFoundAsync(api, "updated:>2024", evening.Id, nextDay.Id);
+        await AssertFoundAsync(api, "created:2025-02-30"); // can't be read: matches nothing
     }
 
     [Fact]

@@ -454,6 +454,7 @@ kbd {
 .search-box > .bi-search { position: absolute; left: 26px; top: 50%; transform: translateY(-60%); color: var(--sn-muted); pointer-events: none; }
 .search-box .form-control {
     padding-left: 36px;
+    padding-right: 40px;
     border-radius: 10px;
     background: var(--sn-surface-2);
     border-color: var(--sn-border);
@@ -461,6 +462,21 @@ kbd {
 }
 
 .search-box .search-clear { position: absolute; right: 20px; top: 50%; transform: translateY(-60%); }
+
+/* The filter button sits inside the search box, vertically centred on the input (the box has 4px/10px padding). */
+.search-filters { position: absolute; right: 19px; top: 4px; bottom: 10px; display: flex; align-items: center; }
+.search-filters > .btn-icon[aria-expanded="true"] { color: var(--sn-accent); background: var(--sn-accent-soft); }
+.search-filter-menu { width: min(340px, calc(100vw - 24px)); max-height: min(520px, 70vh); overflow-y: auto; }
+.search-filter-menu .dropdown-item { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
+.search-filter-menu .dropdown-item code { color: var(--sn-accent); font-size: 0.85em; }
+.search-filter-menu .dropdown-item:active code, .search-filter-menu .dropdown-item.active code { color: inherit; }
+.search-filter-menu .dropdown-item span { color: var(--sn-muted); font-size: 0.8rem; }
+.search-filter-menu .dropdown-item:active span, .search-filter-menu .dropdown-item.active span { color: inherit; }
+.search-filter-note { color: var(--sn-muted); font-size: 0.75rem; padding: 6px 10px 4px; border-top: 1px solid var(--sn-border); margin-top: 6px; }
+.search-filter-note code { font-size: 0.95em; }
+
+.empty-state .search-problem { color: var(--sn-text); font-size: 0.85rem; max-width: 34em; margin: 0 auto; }
+.empty-state .search-problem .bi { display: inline; font-size: 1em; margin: 0; opacity: 1; color: var(--sn-danger); }
 
 .list-banner {
     margin: 0 14px 8px;

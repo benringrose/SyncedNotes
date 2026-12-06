@@ -284,15 +284,69 @@
             .html(`<i class="bi ${icon}"></i><span>${util.escapeHtml(text)}</span>`);
     }
 
+    // ------------------------------------------------------------------ Search filters menu
+    /** The filters offered next to the search box. `insert` is added to the search; "|" marks where the caret goes. */
+    function searchFilterItems() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const month = `${y}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        return [
+            { header: 'Search for' },
+            { insert: '"|"', code: '"exact phrase"', text: 'Words together, in this order' },
+            { insert: '#|', code: '#tag', text: 'Notes with a tag' },
+            { insert: 'binder:|', code: 'binder:Work', text: 'Notes in a binder. Quote names with spaces.' },
+            { insert: 'is:pinned', code: 'is:pinned', text: 'Pinned notes' },
+            { insert: 'has:image', code: 'has:image', text: 'Notes with images' },
+            { header: 'Dates' },
+            { insert: 'updated:today', code: 'updated:today', text: 'Edited today' },
+            { insert: 'updated:7d', code: 'updated:7d', text: 'Edited in the last 7 days' },
+            { insert: `created:${month}`, code: `created:${month}`, text: 'Created this month' },
+            { insert: `created:${y}-01-01..${y}-03-31`, code: `created:${y}-01-01..${y}-03-31`, text: 'Created between two dates' },
+            { insert: `updated:<${y}-01-01`, code: `updated:<${y}-01-01`, text: `Last edited before ${y}` },
+        ];
+    }
+
+    function renderSearchFilters() {
+        const esc = util.escapeHtml;
+        const y = new Date().getFullYear();
+        const items = searchFilterItems().map((item) => (item.header
+            ? `<h6 class="dropdown-header">${esc(item.header)}</h6>`
+            : `<button type="button" class="dropdown-item" data-search-insert="${esc(item.insert)}"><code>${esc(item.code)}</code><span>${esc(item.text)}</span></button>`));
+        $('#searchFilterMenu').html(`${items.join('')}
+            <div class="search-filter-note">Dates can be <code>${y}-05-31</code>, <code>${y}-05</code>, <code>${y}</code>, <code>today</code>,
+            <code>yesterday</code>, or a time ago such as <code>3d</code>, <code>2w</code>, <code>6m</code> or <code>1y</code>.
+            Use <code>&gt;</code>, <code>&gt;=</code>, <code>&lt;</code> and <code>&lt;=</code> for after and before, and <code>..</code> for a range.</div>`);
+    }
+
+    /** Adds a filter to the end of the search and puts the caret where the user types next. */
+    function insertSearchFilter(insert) {
+        const input = document.getElementById('searchInput');
+        const text = insert.replace('|', '');
+        const caret = insert.includes('|') ? insert.indexOf('|') : text.length;
+        const before = input.value.replace(/\s+$/, '');
+        const prefix = before ? `${before} ` : '';
+        input.value = prefix + text;
+        store.setSearch(input.value);
+        // Synchronously, so keys typed straight away land in the box. The dropdown closes afterwards (its handler
+        // is on the document) without moving focus.
+        input.focus();
+        input.setSelectionRange(prefix.length + caret, prefix.length + caret);
+    }
+
     // ------------------------------------------------------------------ Global behaviours
     function bindGlobal() {
         // Search box.
         const search = util.debounce((q) => store.setSearch(q), 120);
         $('#searchInput').on('input', function () { search(this.value); })
             .on('keydown', function (e) {
-                if (e.key === 'Escape') { this.value = ''; store.setSearch(''); this.blur(); }
+                if (e.key === 'Escape') { search.cancel(); this.value = ''; store.setSearch(''); this.blur(); }
                 if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); SN.list.focusSelected(); }
             });
+        $('#btnSearchFilters').closest('.dropdown').on('show.bs.dropdown', renderSearchFilters);
+        $('#searchFilterMenu').on('click', '[data-search-insert]', function () {
+            search.cancel();
+            insertSearchFilter(String(this.dataset.searchInsert));
+        });
 
         // Import files chosen with the picker.
         $('#importFileInput').on('change', async function () {
