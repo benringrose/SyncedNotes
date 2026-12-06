@@ -148,6 +148,8 @@ public class AccountTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
             await session.UploadAsync(Guid.NewGuid(), Png()).AssertStatusAsync(HttpStatusCode.OK);
             await session.PostJsonAsync("/api/account/recovery-codes", null).AssertStatusAsync(HttpStatusCode.OK);
             var token = (await (await session.PostJsonAsync("/api/account/tokens", new { name = "t" })).ReadJsonAsync()).Str("token");
+            using var browser = new FakeBrowser();
+            await session.PostJsonAsync("/api/push/subscriptions", browser.Subscription()).AssertStatusAsync(HttpStatusCode.OK);
             clients[user] = (session, token);
         }
         await AddPasskeyAsync(alice, "Laptop", DateTimeOffset.UtcNow);
@@ -174,11 +176,13 @@ public class AccountTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
             Assert.False(await db.RecoveryCodes.AnyAsync(r => r.UserId == alice.Id));
             Assert.False(await db.UserStates.AnyAsync(s => s.UserId == alice.Id));
             Assert.False(await db.UserPasskeys.AnyAsync(p => p.UserId == alice.Id));
+            Assert.False(await db.PushSubscriptions.AnyAsync(p => p.UserId == alice.Id));
 
             Assert.Equal(1, await db.Notes.CountAsync(n => n.UserId == bob.Id));
             Assert.Equal(1, await db.Binders.CountAsync(b => b.UserId == bob.Id));
             Assert.Equal(1, await db.Attachments.CountAsync(a => a.UserId == bob.Id));
             Assert.Equal(10, await db.RecoveryCodes.CountAsync(r => r.UserId == bob.Id));
+            Assert.Equal(1, await db.PushSubscriptions.CountAsync(p => p.UserId == bob.Id));
         });
 
         var aliceToken = factory.CreateAnonymousClient(csrfHeader: false);

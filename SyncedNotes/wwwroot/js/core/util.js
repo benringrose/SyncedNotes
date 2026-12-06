@@ -52,7 +52,8 @@
                 .replace(/```[\s\S]*?(```|$)/g, (m) => ' ' + m.replace(/```[^\n]*\n?/g, ' ') + ' ')
                 .replace(/!\[([^\]]*)\]\([^)]*\)/g, ' ')
                 .replace(/\[\[([^\]|]+)(\|([^\]]+))?\]\]/g, (m, a, b, c) => c || a)
-                .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+                .replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1')
+                .replace(/\\([\\`*_[\]{}()<>#+\-.!~|])/g, '$1')
                 .replace(/<[^>]+>/g, ' ')
                 .replace(/^\s{0,3}(#{1,6}|>+|[-*+]\s+\[[ xX]\]|[-*+]|\d+[.)])\s+/gm, '')
                 .replace(/(\*\*|__|~~|`|\*|_)/g, '')
@@ -65,6 +66,34 @@
         wordCount(text) {
             const m = String(text || '').match(/[\p{L}\p{N}'’-]+/gu);
             return m ? m.length : 0;
+        },
+
+        /** Average silent reading speed for prose, in words a minute (Brysbaert's 2019 meta-analysis of 190 studies). */
+        READING_WPM: 238,
+
+        /**
+         * Estimates how long a Markdown note takes to read: its words at READING_WPM, plus time to look at each
+         * image (12 seconds for the first, a second less for each one after it, but at least 3 seconds).
+         * Returns { words, images, seconds }.
+         */
+        readingTime(md) {
+            const text = String(md || '');
+            const words = util.wordCount(util.stripMarkdown(text));
+            // Image syntax inside code blocks is shown as code, not as an image.
+            const prose = text.replace(/^ {0,3}(```+|~~~+)[\s\S]*?(^ {0,3}\1|(?![\s\S]))/gm, '');
+            const images = (prose.match(/!\[[^\]]*\]\([^)]*\)|<img\b/gi) || []).length;
+            let seconds = (words / util.READING_WPM) * 60;
+            for (let i = 0; i < images; i++) seconds += Math.max(3, 12 - i);
+            return { words, images, seconds: Math.round(seconds) };
+        },
+
+        /** A reading time to the nearest minute: "< 1 min", "6 min", "1 hr 5 min". */
+        formatReadingTime(seconds) {
+            const minutes = Math.round((seconds || 0) / 60);
+            if (minutes < 1) return '< 1 min';
+            if (minutes < 60) return `${minutes} min`;
+            const h = Math.floor(minutes / 60), m = minutes % 60;
+            return m ? `${h} hr ${m} min` : `${h} hr`;
         },
 
         normalizeTag(raw) {
@@ -114,6 +143,26 @@
             return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
         },
 
+        /** A reminder time: "Today, 15:00", "Tomorrow, 09:00", "Fri, 09:00", "Mon 9 Dec, 09:00" (in the user's locale). */
+        formatReminder(ms, now) {
+            if (!ms) return '';
+            const d = new Date(ms);
+            const today = new Date(now || Date.now());
+            today.setHours(0, 0, 0, 0);
+            const day = new Date(d);
+            day.setHours(0, 0, 0, 0);
+            const days = Math.round((day - today) / 86400e3);
+            const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+            let date;
+            if (days === 0) date = 'Today';
+            else if (days === 1) date = 'Tomorrow';
+            else if (days === -1) date = 'Yesterday';
+            else if (days > 1 && days < 7) date = d.toLocaleDateString(undefined, { weekday: 'short' });
+            else if (d.getFullYear() === today.getFullYear()) date = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            else date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            return `${date}, ${time}`;
+        },
+
         formatDateTime(ms) {
             if (!ms) return '';
             return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -125,6 +174,27 @@
             let i = 0, v = bytes;
             while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
             return `${v < 10 && i ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
+        },
+
+        /** Image types the server recognises and shows inline. Any other file is attached as a download. */
+        isInlineImageType: (type) => /^image\/(png|jpeg|gif|webp|bmp|avif)$/i.test(String(type || '')),
+
+        /**
+         * Response headers for an attachment stored on this device (see store.js), matching what the server sends:
+         * images are shown inline, any other file is only ever downloaded, and neither can run script.
+         * Records saved before files were supported have no kind; they're all images.
+         */
+        attachmentHeaders(a) {
+            const image = a.kind !== 'file';
+            const name = a.name || (image ? 'image' : 'file');
+            const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+            return {
+                'Content-Type': (image && a.type) || 'application/octet-stream',
+                'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encoded}`,
+                'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+                'X-Content-Type-Options': 'nosniff',
+                'Cache-Control': 'private, max-age=31536000, immutable',
+            };
         },
 
         safeFileName(name, fallback) {
@@ -169,6 +239,7 @@
             if (note.archived) lines.push('archived: true');
             if (note.color) lines.push(`color: ${note.color}`);
             if (note.icon) lines.push(`icon: ${q(note.icon)}`);
+            if (note.remindAt) lines.push(`reminder: ${new Date(note.remindAt).toISOString()}`);
             lines.push(`created: ${new Date(note.createdAt || Date.now()).toISOString()}`);
             lines.push(`updated: ${new Date(note.updatedAt || Date.now()).toISOString()}`);
             lines.push(`id: ${note.id}`, '---', '', '');

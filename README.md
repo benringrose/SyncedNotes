@@ -16,9 +16,17 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.
 - GitHub-flavoured Markdown: tables, task lists you can tick in the preview, and wiki links such as `[[Another note]]`.
 - **Code blocks with syntax highlighting** (highlight.js, about 40 languages including C#, SQL, PowerShell, TypeScript and Python) and a copy button.
+- **Slash commands** for quick inserts. Type <kbd>/</kbd> at the start of a line or after a space, keep typing to filter, and press <kbd>Enter</kbd>:
+  - `/table`, `/code` (or `/sql`, `/csharp`, `/js` and so on for a highlighted block), `/todo`, `/divider`, headings, lists and quotes. `Buy milk /todo` turns the line into a checklist item.
+  - `/date`, `/longdate`, `/time` and `/now` insert today's date or the current time. The menu shows exactly what you'll get.
+  - `/link`, `/wikilink` and `/image`.
+  - <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings back what you typed. `and/or` and URLs never open the menu, and you can turn it off under **Settings → Editor**.
 - **Find and replace** in the editor with <kbd>Ctrl</kbd>+<kbd>F</kbd> and <kbd>Ctrl</kbd>+<kbd>H</kbd> (<kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> on a Mac). Matches are highlighted as you type, and you can match case, match whole words or use regular expressions, with `$1` in the replacement.
+- **Focus mode** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd>) hides the sidebar and the note list. In focus mode, **typewriter scrolling** keeps the line you're writing in the middle of the screen as you type or move with the keyboard. You can have it always on or turn it off under **Settings → Editor**, or toggle it from the command palette.
+- A **word count and reading time** under the editor. The estimate uses an average reading speed of 238 words a minute, plus a few seconds for each image, and it's also shown in **Note info**.
 - **Undo and redo** that group typing by word. Note actions (archive, move, trash, pin, recolour) can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the toast's Undo button.
 - **Paste or drop images** into a note. They're stored on the device and uploaded on the next sync.
+- **Attach any other file**, such as a PDF, Word document or spreadsheet: drop it onto the note, paste it, or use the paperclip button. It appears in the preview as a download link with a file-type icon and its size. Files are only ever downloaded, never opened inside the app, and like images they work offline and are limited to 15 MB each.
 
 **Organising**
 - **Binders** for categories. Work, Home, Business and Sport are created for you, and each binder can have its own colour and icon.
@@ -28,8 +36,15 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - **Drag and drop**:
   - Reorder notes and binders.
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
-  - Drop `.md` files to import them, or images into the editor.
+  - Drop images and other files onto an open note to attach them, or `.md` files anywhere else to import them.
 - **Search** titles, content and tags, with matches highlighted. Narrow it down with `"exact phrases"`, `#tag`, `binder:Work`, `is:pinned`, `has:image`, and dates such as `created:2026-05` or `updated:7d` (see [Searching](#searching)).
+- **Share a note read-only** through a public link that expires after an hour, a day, a week, a month, 90 days or a year, or never. You can change the expiry or turn the link off at any time, and see how often it has been opened.
+
+**Reminders**
+- Set a **reminder** on any note with the bell button or <kbd>Alt</kbd>+<kbd>R</kbd>: pick In 1 hour, This evening, Tomorrow morning or Next week, or choose a date and time.
+- Reminders sync to all your devices. The **Reminders** view lists them in the order they're due, and a reminder that's due is highlighted, with **Snooze 1 hour** and **Done** buttons on the note.
+- **Push notifications**, delivered through the service worker even when the app is closed. The notification's Snooze and Done buttons work offline too.
+- Uses standard Web Push, so there's no third-party account, SDK or API key to set up: the server signs its messages with its own key (VAPID) and encrypts them end to end, so the push service can't read your notes.
 
 **Offline and sync**
 - Works offline from the first visit: a service worker caches the app and IndexedDB stores your notes.
@@ -56,12 +71,14 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Rate-limited sign-in, unlock and integration endpoints.
   - Hashed API tokens.
   - Quick-add links protected by Fetch Metadata.
+  - Attachments are checked on the server. Images are recognised by their content, not their name or declared type. Every other file is served only as a download, in a sandbox, and a type a browser could run (HTML, SVG, XML, JavaScript) is sent as plain binary.
+  - Public links that can't be guessed (192 random bits), are rate-limited, are kept out of search engines, and show the same "not available" page whatever the reason.
 
 **Keyboard and integrations**
 - A **command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) for jumping to notes, tags (`#`), binders (`@`) and every command (`>`). Press <kbd>?</kbd> to see all keyboard shortcuts.
 - **Microsoft PowerToys Command Palette**: add and search notes from <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>. Use Bookmarks with no installation, or the optional native extension in [`tools/PowerToys`](tools/PowerToys/README.md).
 - A quick-add URL (`/new?title=…&text=…&tags=…&binder=…`), a bookmarklet, and a token-authenticated API.
-- Export every note as a `.zip` of Markdown files with YAML front matter and images. Import `.md` and `.txt` files.
+- Export every note as a `.zip` of Markdown files with YAML front matter, images and attached files. Import `.md` and `.txt` files.
 
 ## Getting started
 
@@ -87,12 +104,16 @@ Settings live in `appsettings.json` and can be overridden with environment varia
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `DataDirectory` | `./App_Data` | Folder for the SQLite database. Notes, images, accounts and data-protection keys are all in one file. |
+| `DataDirectory` | `./App_Data` | Folder for the SQLite database. Notes, images and attached files, accounts and data-protection keys are all in one file. |
 | `ConnectionStrings:Default` | *(empty)* | Full SQLite connection string. Overrides `DataDirectory`. |
 | `Auth:Registration` | `FirstUserOnly` | `FirstUserOnly`, `Open` (anyone can create an account; each sees only their own notes) or `Closed`. |
 | `Auth:SessionDays` | `60` | How long a device stays signed in without being used (sliding). |
 | `Passkeys:ServerDomain` | *(request host)* | The WebAuthn relying-party ID. Set this if the app is reachable under several host names. |
-| `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images. |
+| `WebPush:Enabled` | `true` | Sends reminder notifications. When `false`, reminders still sync and show in the open app, but nothing is pushed. |
+| `WebPush:Subject` | *(app's HTTPS address)* | The contact that push services see with each message: a `mailto:` or `https:` URI. Some push services, such as Apple's, require one, so set it if the app isn't served over HTTPS. |
+| `WebPush:PublicKey`, `WebPush:PrivateKey` | *(generated)* | The VAPID key pair, base64url-encoded. When they're not set, a key pair is generated on first start and kept in the database. Set both or neither. Changing the key turns notifications off on every device until it's turned on again. |
+| `WebPush:AllowedHosts` | *(empty)* | Extra push service host names. The server only sends push messages to the push services that browsers use (Google, Mozilla, Microsoft and Apple), so a browser can't point it at another address. |
+| `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images and files. |
 
 ## Deploying
 
@@ -103,14 +124,16 @@ dotnet publish SyncedNotes -c Release -o ./publish
 - Run it behind a reverse proxy that terminates HTTPS, such as a Cloudflare Tunnel, Caddy, nginx, IIS or Azure App Service. Behind a proxy:
   - Set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so the app sees the original scheme and the visitor's IP address. Sign-in attempts are rate-limited per IP address, so without this setting every visitor shares the proxy's address and its limit.
   - Pass the original `Host` header through. Caddy does this by default; in nginx, add `proxy_set_header Host $host;`. Passkeys are tied to the domain, and the links that the quick-add API returns use it too.
-- Put `DataDirectory` on persistent storage. Notes, images and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
+- Put `DataDirectory` on persistent storage. Notes, images, attached files and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
 - The data-protection keys that protect sign-in cookies are stored in the database, so restarts and redeploys don't sign anyone out.
+- For reminder notifications, the server needs outbound HTTPS access to the push services: `fcm.googleapis.com` (Chrome and other Chromium browsers), `updates.push.services.mozilla.com` (Firefox), `*.notify.windows.com` (Edge on Windows) and `*.push.apple.com` (Safari). Set `WebPush:Enabled=false` to turn notifications off.
 
 ### With Docker and a Cloudflare Tunnel
 
 The [`docker`](docker) folder builds the image straight from this GitHub repository, so it's all a server needs. It runs the app behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), and **the server publishes no ports**:
 
-- The app is on an internal Docker network. Nothing outside the Compose project can connect to it, and it can't connect out.
+- The app is on an internal Docker network. Nothing outside the Compose project can connect to it.
+- The app's only route out is a separate `push` network, which it uses to send reminder notifications to the browsers' push services.
 - The `cloudflared` container is the only other container on that network. It opens an outbound connection to Cloudflare, and Cloudflare sends visitors' requests for `https://DOMAIN` back through it to the app.
 - Cloudflare serves HTTPS, so the server needs no certificate and no open inbound ports.
 
@@ -149,11 +172,12 @@ docker compose pull cloudflared
 docker compose up -d --build
 ```
 
-- **Network access.** The server needs outbound access to Cloudflare on port 7844 (UDP and TCP), and to GitHub and NuGet while it builds. It needs no inbound ports, so your firewall can block everything except what you use to manage the server, such as SSH.
+- **Network access.** The server needs outbound access to Cloudflare on port 7844 (UDP and TCP), to the push services on port 443 (see [Deploying](#deploying)), and to GitHub and NuGet while it builds. It needs no inbound ports, so your firewall can block everything except what you use to manage the server, such as SSH.
 - **Keep the app's port unpublished.** The app trusts the `X-Forwarded-For` and `X-Forwarded-Proto` headers that Cloudflare sets. That's how it sees each visitor's address for the sign-in rate limits, and that they used HTTPS, which passkeys require. It's safe only because nothing but `cloudflared` can reach the app. Don't add `ports:` to the `syncednotes` service, because anyone who connected directly could set those headers themselves.
 - **Only the server can reach the app directly.** Like any Docker network, the internal network is reachable from the server itself, at the container's own address, but not from other machines or other containers.
 - **Moving from the earlier Caddy setup?** Keep the same `DOMAIN`, so existing passkeys keep working. Delete the domain's DNS record that pointed at the server before you add the route. Then run `docker compose up -d --build --remove-orphans` once, which removes the old Caddy container. You can then close ports 80 and 443.
 - The GitHub token reaches the build only as BuildKit's `GIT_AUTH_TOKEN` secret, so it's never stored in the image, its layers or its history. If the build can't fetch the repository, check the token first. Some older Docker Compose releases didn't pass `.env` values to build secrets, so if the token is right, update Compose or set it in the shell with `export GIT_PAT=…`.
+- **Notifications off.** To turn off reminder notifications, set `NOTIFICATIONS=false` in `.env`. You can then also remove `- push` from the `syncednotes` service's networks in `docker-compose.yml`, so the app has no route out at all.
 - Both containers run as non-root users, on read-only file systems, without Linux capabilities. The app's database is in the `syncednotes_data` volume, so it survives rebuilds and updates.
 - To back up, stop the app for a moment and archive the volume:
 
@@ -199,12 +223,14 @@ Either way, this prints a fresh set of recovery codes. Sign in at `/Account/Reco
 | Save and sync now | <kbd>Ctrl</kbd>+<kbd>S</kbd> |
 | Edit / split / preview | <kbd>Ctrl</kbd>+<kbd>E</kbd> |
 | Pin, archive, trash | <kbd>Alt</kbd>+<kbd>P</kbd>, <kbd>Alt</kbd>+<kbd>A</kbd>, <kbd>Alt</kbd>+<kbd>Delete</kbd> |
+| Remind me about the note | <kbd>Alt</kbd>+<kbd>R</kbd> |
 | Next / previous note | <kbd>Alt</kbd>+<kbd>↓</kbd> / <kbd>Alt</kbd>+<kbd>↑</kbd> |
 | List or cards, theme | <kbd>Alt</kbd>+<kbd>V</kbd>, <kbd>Alt</kbd>+<kbd>T</kbd> |
 | Sidebar, focus mode | <kbd>Ctrl</kbd>+<kbd>\\</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\\</kbd> |
 | Lock the app | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> |
 | Settings | <kbd>Ctrl</kbd>+<kbd>,</kbd> |
 | Undo / redo (text, or the last note action when not typing) | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
+| Insert menu: table, code block, checklist, date… | <kbd>/</kbd> at the start of a line or after a space |
 | Bold, italic, strikethrough, link, inline code | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, <kbd>Ctrl</kbd>+<kbd>K</kbd>, <kbd>Ctrl</kbd>+<kbd>`</kbd> |
 | Numbered, bulleted, checklist | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> |
 
@@ -237,12 +263,34 @@ How changes from two devices are combined:
 - If two devices change **different things** in the same note (for example, one pins it while the other edits its text), both changes are kept.
 - If both devices change the **text**, the version that synced first stays. The other is saved as *"Title (conflicted copy …)"*, and you get a toast with a link to it.
 
+### Reminders and notifications
+
+- **Setting a reminder.** Open a note and select the bell button, press <kbd>Alt</kbd>+<kbd>R</kbd>, or right-click a note in the list and select **Remind me…**. Choose a preset or a date and time. The note then shows the reminder next to its binder, and the bell turns orange. Select the bell again to change or remove the reminder. Setting, changing and removing a reminder can be undone, like other note actions.
+- **When it's due.** Every device where notifications are on shows a notification, even if SyncedNotes is closed. Select it to open the note, or select **Snooze 1 hour** or **Done**. In the app, a due reminder is highlighted in the list and has a banner on the note with the same two buttons. **Done** removes the reminder. The Reminders view keeps every note with a reminder, including archived notes, until you remove it.
+- **Turning on notifications.** Notifications are turned on separately on each device and browser, under **Settings → Notifications**, or from the prompt after you set your first reminder. The browser asks for permission. **Send a test** checks that they arrive, and the device list shows every device that gets your notifications, where you can remove one. Signing out turns notifications off on that device.
+- **iPhone and iPad.** Safari only allows notifications from web apps on the Home Screen (iOS 16.4 or later). Select **Share → Add to Home Screen**, open SyncedNotes from there, and then turn notifications on.
+- **Without notifications.** If notifications aren't on, the app shows an alert when a reminder comes due while it's open.
+- **Privacy.** Notifications show the note's title and the start of its text. While the **app lock** is on, they show only "Reminder", without the note's title or text and without the Snooze and Done buttons, so the lock can't be bypassed from a notification. A notification for an account that isn't the one signed in on the device is shown the same way.
+- **If the server was offline.** A reminder that's missed while the server is down is sent when it comes back, as long as that's within 24 hours. Older ones aren't sent, but they still show as due in the app.
+
 ### App lock
 
 Turn it on under **Settings → Security**:
 - **When it locks**: after 1 minute to 4 hours of inactivity, as soon as you leave the app, or never automatically. You can also make it lock every time the app is opened.
 - **Unlock**: with a passkey or an optional 4–12 digit PIN. After 5 wrong PINs, only a passkey works.
 - **Server enforcement**: the lock is stored in the encrypted sign-in cookie, so it can't be cleared from the browser's developer tools. While locked, the server refuses to send any notes (HTTP 423).
+
+### Sharing a note
+
+Open a note and choose **Share**: the share button at the top of the note, **Share read-only link…** in the note's menu or right-click menu, or "Share a read-only link" in the command palette. Pick how long the link lasts and choose **Create link**: the link is copied for you. Anyone who has it can read the note in a browser without signing in.
+
+- **What visitors see**: the note's title, icon, colour, text, the images and files it uses, and when it was last edited. They don't see its tags, binder or your other notes, and they can't change anything: tasks can't be ticked, and links to your other notes are shown as plain text.
+- **Always the latest version**: the link shows the note as it is on the server, so your edits appear once they've synced.
+- **Expiry**: choose 1 hour, 1 day, 7 days, 30 days, 90 days, 1 year or never. You can change it later, which also turns an expired link back on.
+- **Turning links off**: turn one link off in the share dialog, or see and turn off every link under **Settings → Sharing**. A link that's turned off stops working straight away, and sharing the note again creates a new link.
+- **Trash and deletion**: links pause while their note is in the trash and work again if you restore it. Deleting a note forever deletes its links. Expired links are cleaned up 30 days after they expire.
+- **Views**: each link shows how many times it has been opened and when it was last opened. Your own visits while signed in aren't counted.
+- **Privacy**: shared pages are never cached and ask search engines not to index them. Each address can open 300 shared pages or images a minute. Note that a link works for anyone who has it, so share it only with people you'd show the note to.
 
 ### PowerToys Command Palette
 
@@ -261,14 +309,17 @@ SyncedNotes/
   Program.cs              Composition root: EF Core/SQLite, Identity + passkeys, cookies, rate limits, pipeline
   Data/                   Entities, AppDbContext, EF Core migrations
   Auth/                   Passkey sign-in, app-lock claim, recovery codes, API tokens, registration policy
-  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments, export, quick API
+  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments (images and files), export, quick API, push devices, sharing
   Sync/                   Sync protocol models, merge rules (SyncService), validation
-  Services/               Seeding, export (.zip), cleanup job, service-worker generator
+  Reminders/              Background service that sends due reminders
+  WebPush/                Web Push: message encryption (RFC 8291), VAPID (RFC 8292), push service allowlist, sender
+  Services/               Seeding, export (.zip), public links, cleanup job, service-worker generator
   Infrastructure/         CSRF/lock filters, security headers, quick-add link guard
-  Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
+  Pages/                  Razor Pages: app shell, sign-in, register, recover, offline, shared note (/s/{token})
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, PWA
+  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, sharing, lock, settings, reminders, PWA
+  wwwroot/js/public/      Script for the shared-note page
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
@@ -295,9 +346,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images, export, API tokens, CSRF and rate limits, and checks that one account can't see another's notes.
+`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, public links (expiry, turning off, trash, images and files), CSRF and rate limits, and checks that one account can't see another's notes.
 
-End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator.
+End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator. Push messages are delivered to the service worker through the Chrome DevTools Protocol.
 
 1. Start a server with registration open and an empty data folder:
 
