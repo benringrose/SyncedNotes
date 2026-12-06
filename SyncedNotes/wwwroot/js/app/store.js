@@ -1,7 +1,7 @@
 /* SyncedNotes – application state over the offline store (IndexedDB), plus the sync scheduler. */
 (function ($) {
     'use strict';
-    const { util, db } = SN;
+    const { util, db, search } = SN;
 
     const DEFAULT_PREFS = {
         theme: 'auto', viewMode: 'list', sort: 'updated', sortDir: 'desc', showSnippets: true,
@@ -97,7 +97,7 @@
     }
 
     /** The search box parsed into filters (see search.js). */
-    const parsedSearch = () => SN.search.parse(state.search, { binders: listBinders() });
+    const parsedSearch = () => search.parse(state.search, { binders: listBinders() });
 
     function comparator(prefs) {
         const dir = prefs.sortDir === 'asc' ? 1 : -1;
@@ -109,21 +109,36 @@
         }
     }
 
-    /** Notes in a view that match a parsed search (all of them when it's null), sorted as its list shows them and split into pinned and other notes. */
+    /**
+     * Notes in a view that match a parsed search (all of them when it's null), sorted as its list shows them. Exact
+     * matches are split into pinned and other notes; notes that only match the search with typos come separately as
+     * close matches, fewest typos first.
+     */
     function viewNotes(view, query) {
-        const list = Array.from(state.notes.values()).filter((n) => inView(n, view) && (!query || SN.search.matches(n, query)));
-        const sorted = list.sort(view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
+        const exact = [], close = [], typos = new Map();
+        for (const n of state.notes.values()) {
+            if (!inView(n, view)) continue;
+            const m = query ? search.match(n, query) : null;
+            if (query && !m) continue;
+            if (!m || m.exact) exact.push(n);
+            else { close.push(n); typos.set(n.id, m.typos); }
+        }
+        if (query) search.prune(state.notes);
+        const order = view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
             : view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
-                : comparator(state.prefs));
+                : comparator(state.prefs);
+        exact.sort(order);
+        close.sort((a, b) => (typos.get(a.id) - typos.get(b.id)) || order(a, b));
         const splitPins = !['trash', 'archive', 'pinned', 'reminders'].includes(view.type);
         return {
-            pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
-            others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
-            total: sorted.length,
+            pinned: splitPins ? exact.filter((n) => n.pinned) : [],
+            others: splitPins ? exact.filter((n) => !n.pinned) : exact,
+            close,
+            total: exact.length + close.length,
         };
     }
 
-    /** Notes for the current view and search, split into pinned and other notes, with the parsed search. */
+    /** Notes for the current view and search (see viewNotes), with the parsed search. */
     function visibleNotes() {
         const query = parsedSearch();
         return { ...viewNotes(state.view, query), query };

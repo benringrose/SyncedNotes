@@ -377,6 +377,69 @@ test('runs commands from the command palette', async () => {
   assert.equal(await page.inputValue('#noteTitle'), 'Release checklist');
 });
 
+test('search finds notes despite typos and remembers recent searches', async () => {
+  const recentSearches = () => page.$$eval('#recentSearchList .recent-text', (els) => els.map((e) => e.textContent));
+  const closeMatches = () => page.$$eval('#grpClose [data-id]', (els) => els.map((e) => e.querySelector('.ni-title, .nc-title').textContent));
+  await newNote('Quarterly budget review', 'Spreadsheet links and the agenda');
+  await newNote('Holiday ideas', 'Remember the budgte for flights');
+
+  // Typos in both words: nothing matches exactly, so the note is listed as a close match with its words highlighted.
+  await page.fill('#searchInput', 'quartrely budegt');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await noteTitles(), ['Quarterly budget review']);
+  assert.deepEqual(await closeMatches(), ['Quarterly budget review']);
+  assert.match(await page.textContent('#listBanner'), /close matches/);
+  assert.deepEqual(await page.$$eval('#noteList mark', (els) => els.map((e) => e.textContent)), ['Quarterly', 'budget']);
+  await shot('search-close-matches');
+  await page.press('#searchInput', 'Enter');
+
+  // Exact matches come first; a note that only matches with a typo comes after them.
+  await page.fill('#searchInput', 'budget');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await noteTitles(), ['Quarterly budget review', 'Holiday ideas']);
+  assert.deepEqual(await closeMatches(), ['Holiday ideas']);
+  assert.doesNotMatch(await page.textContent('#listBanner'), /close matches/);
+  await page.click('#noteList [data-id]:first-child');
+
+  // Recent searches appear when the empty search box has the focus, newest first, and survive a reload.
+  await page.reload();
+  await page.waitForSelector('#app:not([hidden])');
+  await page.click('#searchInput');
+  await page.waitForSelector('#recentSearches:not([hidden])');
+  assert.deepEqual(await recentSearches(), ['budget', 'quartrely budegt']);
+  assert.equal(await page.getAttribute('#searchInput', 'aria-expanded'), 'true');
+  await shot('search-recent');
+
+  // Arrow keys and Enter run one again, which moves it to the top.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.getAttribute('#searchInput', 'aria-activedescendant'), 'recentSearch-1');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal(await page.inputValue('#searchInput'), 'quartrely budegt');
+  assert.ok(await page.isHidden('#recentSearches'));
+  assert.deepEqual(await noteTitles(), ['Quarterly budget review']);
+
+  // Delete forgets the highlighted search; Clear forgets them all.
+  await page.fill('#searchInput', '');
+  await page.waitForSelector('#recentSearches:not([hidden])');
+  assert.deepEqual(await recentSearches(), ['quartrely budegt', 'budget']);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Delete');
+  assert.deepEqual(await recentSearches(), ['budget']);
+  await page.click('#recentSearches [data-recent-clear]');
+  assert.ok(await page.isHidden('#recentSearches'));
+  assert.deepEqual(await page.evaluate(() => SN.searchBox.recent.load()), [], 'cleared from IndexedDB too');
+  await page.keyboard.press('Escape');
+
+  // The command palette forgives typos in note titles too.
+  await page.keyboard.press('Control+KeyK');
+  await page.waitForSelector('#paletteModal.show');
+  await page.keyboard.type('holidya');
+  assert.equal(await page.textContent('#paletteList .palette-item.active .pi-title'), 'Holiday ideas');
+  await page.keyboard.press('Escape');
+});
+
 test('pastes images as attachments that upload and render', async () => {
   await newNote('Diagram');
   await page.evaluate(async () => {
@@ -527,6 +590,10 @@ test('narrows searches with phrases, binder:, is:pinned, has:image and dates', a
   assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), []);
   await search('"leg day"');
   assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), ['Leg day'], 'the phrase is highlighted as one match');
+  // Words and tags forgive typos alongside the filters; quoted phrases don't.
+  assert.deepEqual(await search('binder:sport #healht'), ['Gym plan']);
+  assert.equal(await page.locator('#grpClose [data-id]').count(), 1, 'listed as a close match');
+  assert.deepEqual(await search('"lge day"'), []);
 
   await page.evaluate(() => SN.store.updateNote(Array.from(SN.store.state.notes.values()).find((n) => n.title === 'Diagram').id, { pinned: true }));
   const pinned = listed((await storeNotes()).filter((n) => n.pinned));

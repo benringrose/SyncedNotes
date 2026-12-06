@@ -113,6 +113,13 @@
             <div class="search-box" role="search">
                 <i class="bi bi-search"></i>
                 <input type="search" id="searchInput" class="form-control" placeholder="Search notes   /" aria-label="Search notes" autocomplete="off" spellcheck="false" />
+                <div class="recent-searches" id="recentSearches" hidden>
+                    <div class="recent-header">
+                        <span id="recentSearchesLabel">Recent searches</span>
+                        <button type="button" class="btn btn-link btn-sm" data-recent-clear tabindex="-1">Clear</button>
+                    </div>
+                    <ul class="recent-list" id="recentSearchList" role="listbox" aria-labelledby="recentSearchesLabel"></ul>
+                </div>
                 <div class="dropdown search-filters">
                     <button type="button" class="btn btn-icon btn-sm" id="btnSearchFilters" data-bs-toggle="dropdown" aria-expanded="false" title="Search filters" aria-label="Search filters"><i class="bi bi-funnel"></i></button>
                     <div class="dropdown-menu dropdown-menu-end search-filter-menu" id="searchFilterMenu"></div>
@@ -308,7 +315,9 @@
     <script src="~/js/core/sync.js" asp-append-version="true"></script>
     <script src="~/js/core/passkeys.js" asp-append-version="true"></script>
     <script src="~/js/app/ui.js" asp-append-version="true"></script>
+    <script src="~/js/app/fuzzy.js" asp-append-version="true"></script>
     <script src="~/js/app/search.js" asp-append-version="true"></script>
+    <script src="~/js/app/searchbox.js" asp-append-version="true"></script>
     <script src="~/js/app/store.js" asp-append-version="true"></script>
     <script src="~/js/app/markdown.js" asp-append-version="true"></script>
     <script src="~/js/app/export.js" asp-append-version="true"></script>

@@ -463,6 +463,47 @@ kbd {
 
 .search-box .search-clear { position: absolute; right: 20px; top: 50%; transform: translateY(-60%); }
 
+/* Recent searches, under the search box while it's focused and empty */
+.recent-searches {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: calc(100% - 6px);
+    z-index: 30;
+    padding: 4px;
+    background: var(--sn-surface);
+    border: 1px solid var(--sn-border);
+    border-radius: var(--sn-radius);
+    box-shadow: var(--sn-shadow-md);
+}
+
+.recent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 4px 2px 10px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--sn-muted);
+}
+
+.recent-header .btn-link { padding: 0 6px; font-size: 0.8rem; font-weight: 500; letter-spacing: normal; text-transform: none; text-decoration: none; }
+.recent-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.recent-item { display: flex; align-items: center; gap: 10px; padding: 2px 2px 2px 10px; min-height: 36px; border-radius: 8px; cursor: pointer; }
+.recent-item > .bi { color: var(--sn-muted); flex: 0 0 auto; }
+.recent-item .recent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-item.active { background: var(--sn-active); }
+.recent-item.active .recent-text { color: var(--sn-accent); }
+.recent-item .recent-remove { width: 30px; height: 30px; flex: 0 0 auto; font-size: 0.75rem; visibility: hidden; }
+.recent-item:hover .recent-remove, .recent-item.active .recent-remove { visibility: visible; }
+@media (hover: none) { .recent-item .recent-remove { visibility: visible; } }
+@media (pointer: coarse) {
+    .recent-item { min-height: 44px; }
+    .recent-item .recent-remove { width: 40px; height: 40px; }
+}
+
 /* The filter button sits inside the search box, vertically centred on the input (the box has 4px/10px padding). */
 .search-filters { position: absolute; right: 19px; top: 4px; bottom: 10px; display: flex; align-items: center; }
 .search-filters > .btn-icon[aria-expanded="true"] { color: var(--sn-accent); background: var(--sn-accent-soft); }

@@ -1,7 +1,7 @@
 /*
  * SyncedNotes – the search box's query language.
  *
- *   words              every word appears in the title, content or tags
+ *   words              every word appears in the title, content or tags (allowing for typos, see below)
  *   "exact phrase"     the words appear together, in this order
  *   #tag               tagged with a tag that starts with "tag"
  *   binder:Work        in the binder called Work, or else in binders whose name starts with it
@@ -13,11 +13,15 @@
  *
  * All terms must match. Operator names and values are case-insensitive. A filter that can't be read
  * (an unknown binder, is:something, a bad date) matches nothing and explains why in `errors`.
- * The integration API implements the same language on the server (Services/SearchQuery.cs).
+ *
+ * Words and #tags forgive typos (fuzzy.js): a note that only matches with typos is a close match, listed after the
+ * exact matches. Phrases and the other filters are always exact.
+ *
+ * The integration API implements the same language on the server (Services/SearchQuery.cs), without typos.
  */
-(function () {
+(function (root) {
     'use strict';
-    const SN = window.SN;
+    const SN = (root.SN = root.SN || {});
 
     const KEYS = new Set(['binder', 'is', 'has', 'created', 'updated']);
     const KEY = /([a-z]+):/iy;
@@ -141,20 +145,29 @@
         return d.instant ? { from: d.start, to: Infinity } : { from: d.start, to: d.end };
     }
 
+    /** Splits a query at spaces only: every part is a plain word. */
+    const plainTokens = (q) => String(q || '').split(/\s+/).filter(Boolean).map((value) => ({ key: null, value, quoted: false, raw: value }));
+
     /**
      * Parses a query. ctx.binders (the live binders) resolves binder: names and ctx.now anchors relative dates.
-     * `terms` holds the lower-case words and phrases (also used to highlight matches); `active` says whether
-     * the query filters anything at all.
+     * With ctx.operators false (the command palette) every part of the query is a plain word: no phrases, #tags or filters.
+     * `terms` holds the lower-case words and phrases, and `words` the same ready to match (see fuzzy.js); `tags` and
+     * `tagWords` likewise. `active` says whether the query filters anything at all.
      */
     function parse(q, ctx) {
         ctx = ctx || {};
         const now = ctx.now || Date.now();
-        const out = { terms: [], tags: [], binders: [], pinned: false, image: false, dates: [], errors: [] };
-        for (const t of tokenize(q)) {
+        const operators = ctx.operators !== false;
+        const out = { terms: [], tags: [], binders: [], pinned: false, image: false, dates: [], errors: [], words: [], tagWords: [] };
+        for (const t of operators ? tokenize(q) : plainTokens(q)) {
             if (!t.key) {
                 const v = t.value.toLowerCase();
-                if (!t.quoted && v.startsWith('#')) { if (v.length > 1) out.tags.push(v.slice(1)); }
-                else if (v.trim()) out.terms.push(v);
+                if (operators && !t.quoted && v.startsWith('#')) {
+                    if (v.length > 1) { out.tags.push(v.slice(1)); out.tagWords.push(SN.fuzzy.word(v.slice(1))); }
+                } else if (v.trim()) {
+                    out.terms.push(v);
+                    out.words.push(SN.fuzzy.word(v, t.quoted));
+                }
                 continue;
             }
             const value = t.value.trim().toLowerCase();
@@ -185,6 +198,8 @@
             }
         }
         out.active = !!(out.terms.length || out.tags.length || out.binders.length || out.pinned || out.image || out.dates.length || out.errors.length);
+        // Identifies the words and tags, for remembering each note's last match (see match).
+        out.key = JSON.stringify([out.words.map((w) => [w.text, w.exact]), out.tags]);
         return out;
     }
 
@@ -199,27 +214,62 @@
         return value;
     }
 
-    /** Whether a note matches a parsed query. */
-    function matches(n, p) {
-        if (!p.active) return true;
-        if (p.errors.length) return false;
-        if (p.pinned && !n.pinned) return false;
-        for (const ids of p.binders) if (!ids.has(n.binderId)) return false;
-        for (const r of p.dates) {
-            const v = n[r.field];
-            if (!(v >= r.from && v < r.to)) return false;
+    /** How the words and tags match a note's text (a fuzzy.js entry), or null if one of them doesn't. */
+    function evaluate(e, p) {
+        let typos = 0;
+        const terms = new Set();
+        for (const w of p.tagWords) {
+            const m = SN.fuzzy.matchTag(e, w);
+            if (!m) return null;
+            typos += m.typos;
         }
-        if (p.tags.length || p.terms.length) {
-            const noteTags = (n.tags || []).map((t) => t.toLowerCase());
-            if (!p.tags.every((t) => noteTags.some((nt) => nt.startsWith(t)))) return false;
-            if (p.terms.length) {
-                const hay = `${n.title || ''}\n${n.content || ''}\n${noteTags.join(' ')}`.toLowerCase();
-                if (!p.terms.every((w) => hay.includes(w))) return false;
-            }
+        for (const w of p.words) {
+            const m = SN.fuzzy.matchWord(e, w);
+            if (!m) return null;
+            typos += m.typos;
+            m.terms.forEach((t) => terms.add(t));
         }
-        if (p.image && !hasImage(n)) return false;
-        return true;
+        return { exact: typos === 0, typos, terms: Array.from(terms) };
     }
 
-    SN.search = { parse, matches, tokenize, parseDateRange };
-})();
+    const EVERYTHING = Object.freeze({ exact: true, typos: 0, terms: Object.freeze([]) });
+    const hasText = (p) => p.words.length > 0 || p.tagWords.length > 0;
+
+    /**
+     * How a note matches a parsed query, or null when it doesn't. `exact` is false when it only matches with typos
+     * (`typos` counts them), and `terms` are the words and phrases to highlight, as they appear in the note (in lower case).
+     */
+    function match(n, p) {
+        if (!p.active) return EVERYTHING;
+        if (p.errors.length) return null;
+        if (p.pinned && !n.pinned) return null;
+        for (const ids of p.binders) if (!ids.has(n.binderId)) return null;
+        for (const r of p.dates) {
+            const v = n[r.field];
+            if (!(v >= r.from && v < r.to)) return null;
+        }
+        let result = EVERYTHING;
+        if (hasText(p)) {
+            // Asked again for each note on every render (and for highlighting), so the last answer is kept.
+            const e = SN.fuzzy.entry(n);
+            if (e.key !== p.key) {
+                e.key = p.key;
+                e.result = evaluate(e, p);
+            }
+            result = e.result;
+            if (!result) return null;
+        }
+        if (p.image && !hasImage(n)) return null;
+        return result;
+    }
+
+    /** Whether a note matches a parsed query, exactly or with typos. */
+    const matches = (n, p) => match(n, p) !== null;
+
+    /** How a short text such as a title matches the words of a parsed query (its filters are ignored). */
+    function matchText(text, p) {
+        return hasText(p) ? evaluate(SN.fuzzy.textEntry(text), p) : EVERYTHING;
+    }
+
+    SN.search = { parse, match, matches, matchText, prune: (notes) => SN.fuzzy.prune(notes), tokenize, parseDateRange };
+})(typeof self !== 'undefined' ? self : this);

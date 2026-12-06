@@ -4,12 +4,20 @@
     const { util, store, ui } = SN;
     const esc = util.escapeHtml;
 
-    let listEl, scrollEl, grpPinned, grpOthers, secPinned, labelOthers;
+    let listEl, scrollEl, grpPinned, grpOthers, grpClose, secPinned, secClose, labelOthers;
     const cache = new Map();
     let drag = null;
 
     // ------------------------------------------------------------------ HTML
-    // `words` are the search's lower-case words and quoted phrases (store.visibleNotes().query.terms).
+    /**
+     * The words to highlight in a note: what was searched for, or the note's own words it matched with a typo
+     * (`query` is store.visibleNotes().query).
+     */
+    function highlightTerms(n, query) {
+        const m = SN.search.match(n, query);
+        return m ? m.terms : [];
+    }
+
     function highlight(text, words) {
         if (!words.length) return esc(text);
         // Longest first, so a phrase wins over a word inside it.
@@ -27,7 +35,14 @@
         const hit = memo.get(n.id);
         if (hit && hit.key === key) return hit;
         let snippet;
-        const at = words.length ? content.toLowerCase().indexOf(words[0]) : -1;
+        let at = -1;
+        if (words.length) {
+            const lower = content.toLowerCase();
+            for (const w of words) {
+                const i = lower.indexOf(w);
+                if (i >= 0 && (at < 0 || i < at)) at = i;
+            }
+        }
         if (at > 120) {
             // Show the text around the first search match.
             snippet = '…' + util.stripMarkdown(content.slice(Math.max(0, at - 60), at + 600)).slice(0, 260);
@@ -99,9 +114,9 @@
     }
 
     /** Keyed reconciliation: only rebuilds items whose HTML changed and moves the rest. */
-    function renderGroup(container, notes, grid, words) {
+    function renderGroup(container, notes, grid, query) {
         notes.forEach((n, i) => {
-            const html = itemHtml(n, grid, words);
+            const html = itemHtml(n, grid, highlightTerms(n, query));
             let entry = cache.get(n.id);
             if (!entry || entry.html !== html) {
                 const el = elementFrom(html);
@@ -135,11 +150,15 @@
         }
     }
 
-    function bannerHtml(total) {
+    function bannerHtml(total, exact) {
         const view = store.state.view.type;
+        const search = store.state.search;
         if (view === 'trash' && total) {
             return `<div class="list-banner"><span><i class="bi bi-info-circle"></i> Notes in the trash are deleted after 30 days.</span>
                 <button type="button" class="btn btn-sm btn-outline-danger" data-cmd="trash.empty">Empty trash</button></div>`;
+        }
+        if (search && total && !exact) {
+            return `<div class="list-banner"><span><i class="bi bi-spellcheck"></i> Nothing matches “${esc(search.trim())}” exactly. These notes are close matches.</span></div>`;
         }
         if (store.state.prefs.sort === 'manual' && store.state.search && total > 1) {
             return '<div class="list-banner"><span><i class="bi bi-arrows-move"></i> Clear the search to rearrange notes.</span></div>';
@@ -158,13 +177,15 @@
         const grid = store.state.prefs.viewMode === 'grid';
         listEl.classList.toggle('grid', grid);
         document.body.dataset.viewMode = grid ? 'grid' : 'list';
-        const { pinned, others, total, query } = store.visibleNotes();
+        const { pinned, others, close, total, query } = store.visibleNotes();
         secPinned.hidden = !pinned.length;
         labelOthers.hidden = !pinned.length || !others.length;
-        renderGroup(grpPinned, pinned, grid, query.terms);
-        renderGroup(grpOthers, others, grid, query.terms);
+        secClose.hidden = !close.length;
+        renderGroup(grpPinned, pinned, grid, query);
+        renderGroup(grpOthers, others, grid, query);
+        renderGroup(grpClose, close, grid, query);
         $('#listEmpty').prop('hidden', total > 0).html(total ? '' : emptyHtml(query));
-        $('#listBanner').html(bannerHtml(total));
+        $('#listBanner').html(bannerHtml(total, total - close.length));
         configureSortables();
         if (SN.sidebar) SN.sidebar.renderTitle(total);
     }
@@ -178,18 +199,24 @@
             <div class="note-section" id="secOthers">
                 <div class="section-label" id="labelOthers" hidden>Notes</div>
                 <div class="note-group" id="grpOthers" data-group="others"></div>
+            </div>
+            <div class="note-section" id="secClose" hidden>
+                <div class="section-label" title="Notes that match your search with a typo or two"><i class="bi bi-spellcheck"></i> Close matches</div>
+                <div class="note-group" id="grpClose" data-group="close"></div>
             </div>`;
         secPinned = document.getElementById('secPinned');
+        secClose = document.getElementById('secClose');
         labelOthers = document.getElementById('labelOthers');
         grpPinned = document.getElementById('grpPinned');
         grpOthers = document.getElementById('grpOthers');
+        grpClose = document.getElementById('grpClose');
     }
 
     // ------------------------------------------------------------------ Drag & drop
     function configureSortables() {
         if (!window.Sortable) return;
         const manual = manualSortEnabled();
-        [grpPinned, grpOthers].forEach((el) => {
+        [grpPinned, grpOthers, grpClose].forEach((el) => {
             let s = Sortable.get(el);
             if (!s) {
                 s = Sortable.create(el, {
@@ -313,9 +340,15 @@
         return Math.max(1, n);
     }
 
+    /** Opening a result is what makes a search worth listing under recent searches. */
+    function rememberSearch() {
+        if (store.state.search.trim()) SN.searchBox.recent.add(store.state.search);
+    }
+
     function bind() {
         $(listEl).on('click', '[data-id]', function (e) {
             if ($(e.target).closest('[data-item-menu]').length) return;
+            rememberSearch();
             SN.app.openNote(this.dataset.id);
         }).on('click', '[data-item-menu]', function (e) {
             e.stopPropagation();
@@ -336,6 +369,7 @@
                 case 'End': e.preventDefault(); moveSelection(100000); break;
                 case 'Enter':
                     e.preventDefault();
+                    rememberSearch();
                     SN.app.openNote(this.dataset.id, { focus: 'content' });
                     break;
                 case 'Delete':

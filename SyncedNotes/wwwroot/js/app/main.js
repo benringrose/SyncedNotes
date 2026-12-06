@@ -83,8 +83,7 @@
         closeNote() { setHash(hashFor(store.state.view), false); },
 
         go(view) {
-            store.setSearch('');
-            $('#searchInput').val('');
+            SN.searchBox.reset();
             setHash(hashFor(view), false);
         },
 
@@ -92,7 +91,7 @@
             await SN.editor.flush();
             const view = store.state.view;
             if (view.type === 'trash' || view.type === 'archive') history.replaceState(null, '', '#/');
-            if (store.state.search) { store.setSearch(''); $('#searchInput').val(''); }
+            if (store.state.search) SN.searchBox.reset();
             if (view.type === 'trash' || view.type === 'archive') applyRoute();
             const note = await store.createNote(init || {});
             createdHere.add(note.id);
@@ -101,8 +100,8 @@
         },
 
         stepNote(delta) {
-            const { pinned, others } = store.visibleNotes();
-            const all = [...pinned, ...others];
+            const { pinned, others, close } = store.visibleNotes();
+            const all = [...pinned, ...others, ...close];
             if (!all.length) return;
             const idx = all.findIndex((n) => n.id === SN.editor.currentId());
             const next = all[util.clamp(idx < 0 ? 0 : idx + delta, 0, all.length - 1)];
@@ -241,8 +240,7 @@
         if (params.has('q')) {
             const q = params.get('q') || '';
             clean();
-            $('#searchInput').val(q);
-            store.setSearch(q);
+            SN.searchBox.searchFor(q);
         }
         if (params.get('recovered') === '1') {
             clean();
@@ -335,16 +333,10 @@
 
     // ------------------------------------------------------------------ Global behaviours
     function bindGlobal() {
-        // Search box.
-        const search = util.debounce((q) => store.setSearch(q), 120);
-        $('#searchInput').on('input', function () { search(this.value); })
-            .on('keydown', function (e) {
-                if (e.key === 'Escape') { search.cancel(); this.value = ''; store.setSearch(''); this.blur(); }
-                if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); SN.list.focusSelected(); }
-            });
+        // Search filters menu (the search box itself is searchbox.js).
         $('#btnSearchFilters').closest('.dropdown').on('show.bs.dropdown', renderSearchFilters);
         $('#searchFilterMenu').on('click', '[data-search-insert]', function () {
-            search.cancel();
+            SN.searchBox.cancel();
             insertSearchFilter(String(this.dataset.searchInsert));
         });
 
@@ -503,6 +495,7 @@
         SN.typewriter.init();
         SN.slash.init();
         SN.list.init();
+        SN.searchBox.init();
         SN.sidebar.init();
         SN.commands.init();
         SN.settings.init();

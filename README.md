@@ -38,6 +38,9 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
   - Drop images and other files onto an open note to attach them, or `.md` files anywhere else to import them.
 - **Search** titles, content and tags, with matches highlighted. Narrow it down with `"exact phrases"`, `#tag`, `binder:Work`, `is:pinned`, `has:image`, and dates such as `created:2026-05` or `updated:7d` (see [Searching](#searching)).
+  - It forgives typos: "meetnig" finds "meeting". Exact matches come first, and notes that only match with a typo are listed after them under **Close matches**.
+  - Accents don't matter, so "cafe" finds "café".
+  - The empty search box lists your **recent searches**. Pick one with the arrow keys and <kbd>Enter</kbd>, or press <kbd>Delete</kbd> to forget it.
 - **Share a note read-only** through a public link that expires after an hour, a day, a week, a month, 90 days or a year, or never. You can change the expiry or turn the link off at any time, and see how often it has been opened.
 
 **Reminders**
@@ -259,6 +262,10 @@ The search box searches the notes in the current view (all notes, a binder, the 
 
 Dates are days in your own time zone. Operator names and values aren't case-sensitive. If a filter can't be understood, such as a binder that doesn't exist or `created:2026-02-30`, nothing matches and the list explains why. The same filters work in [PowerToys](#powertoys-command-palette) search, in the integration API (`GET /api/v1/quick/notes?q=…&tz=Europe/London`) and in search links (`/?q=…`).
 
+Words and `#tags` forgive typos in the app: a wrong, missing or extra letter, or two letters swapped. Words of 4 to 7 letters can have one typo and longer words two. Shorter words, words with numbers, quoted phrases and the other filters must match exactly. Notes that match exactly come first, and notes that only match with a typo come after them under **Close matches**, with the words they matched highlighted. Accents are ignored, so `cafe` finds "café". The integration API and PowerToys search match exactly.
+
+When the search box is empty, selecting it lists your last 8 searches on this device. A search is added when you press <kbd>Enter</kbd> or open a note from the results. Pick one with the arrow keys and <kbd>Enter</kbd>, or press <kbd>Delete</kbd> to forget it. **Clear** in the list, or **Clear recent searches** in the command palette, forgets them all. They are removed when you sign out.
+
 ### Offline and sync
 
 Every change is written to the device first (IndexedDB) and marked as pending. Changes are pushed when you're online: shortly after you stop typing, every minute, whenever the app comes back into view, and through Background Sync after the app is closed. The status at the bottom of the sidebar shows "Synced", "N to sync" or "Offline". Click it, or press <kbd>Ctrl</kbd>+<kbd>S</kbd>, to sync immediately.
@@ -322,13 +329,14 @@ SyncedNotes/
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline, shared note (/s/{token})
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, export (HTML/PDF), sharing, lock, settings, reminders, PWA
+  wwwroot/js/app/         jQuery UI modules: store, search (query language, typo-tolerant matching, search box), editor, list, sidebar, commands/palette, export (HTML/PDF), sharing, lock, settings, reminders, PWA
   wwwroot/js/public/      Script for the shared-note page
   wwwroot/css/export.css  Styles for exported HTML files and PDFs (inlined into every HTML export)
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
 tests/e2e/                End-to-end tests (Playwright + virtual passkey authenticator) and screenshot script
+tests/js/                 Unit tests for front-end logic (Node's built-in test runner)
 tools/PowerToys/          PowerToys Command Palette extension and setup guide
 tools/icons/              Icon sources and the script that renders the PNG/ICO files
 ```
@@ -352,6 +360,12 @@ dotnet test
 ```
 
 `dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, public links (expiry, turning off, trash, images and files), CSRF and rate limits, and checks that one account can't see another's notes.
+
+The note search has unit tests that need only Node.js:
+
+```bash
+node --test tests/js/search.test.mjs
+```
 
 End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator. Push messages are delivered to the service worker through the Chrome DevTools Protocol.
 
