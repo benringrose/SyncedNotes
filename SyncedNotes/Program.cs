@@ -8,8 +8,10 @@ using SyncedNotes.Auth;
 using SyncedNotes.Data;
 using SyncedNotes.Endpoints;
 using SyncedNotes.Infrastructure;
+using SyncedNotes.Reminders;
 using SyncedNotes.Services;
 using SyncedNotes.Sync;
+using SyncedNotes.WebPush;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -135,6 +137,12 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(RateLimits.Quick, context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue(ApiTokenDefaults.TokenIdClaim) ?? Ip(context),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy(RateLimits.Push, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? Ip(context),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+    // Generous enough for a shared note with many images (each is a request), tight enough to keep scrapers off the database.
+    options.AddPolicy(RateLimits.Public, context => RateLimitPartition.GetFixedWindowLimiter(Ip(context),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -158,10 +166,35 @@ builder.Services.AddScoped<ApiTokenService>();
 builder.Services.AddScoped<RegistrationPolicy>();
 builder.Services.AddScoped<SeedService>();
 builder.Services.AddScoped<ExportService>();
+builder.Services.AddScoped<ShareService>();
 builder.Services.AddSingleton<ServiceWorkerScript>();
 if (!config.GetValue<bool>("DisableBackgroundCleanup"))
 {
     builder.Services.AddHostedService<CleanupService>();
+}
+
+// Reminders: Web Push notifications sent by the server when a note's reminder is due.
+builder.Services.Configure<WebPushOptions>(config.GetSection(WebPushOptions.Section));
+var webPushEnabled = config.GetSection(WebPushOptions.Section).Get<WebPushOptions>()?.Enabled ?? true;
+builder.Services.AddSingleton<ReminderSignal>();
+builder.Services.AddSingleton<VapidKeyStore>();
+builder.Services.AddSingleton<WebPushClient>();
+builder.Services.AddSingleton<ReminderService>();
+builder.Services.AddHttpClient(WebPushClient.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(15);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"SyncedNotes/{AppInfo.Version}");
+    })
+    // The endpoint comes from the browser and is checked against the push service allowlist; a redirect could
+    // point anywhere, so none is followed.
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+if (webPushEnabled && !config.GetValue<bool>("DisableBackgroundReminders"))
+{
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<ReminderService>());
 }
 
 var app = builder.Build();
@@ -177,6 +210,12 @@ await using (var scope = app.Services.CreateAsyncScope())
     {
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
     }
+}
+
+if (webPushEnabled)
+{
+    // Creates the VAPID key pair on first start (and reports a bad configured key straight away).
+    await app.Services.GetRequiredService<VapidKeyStore>().GetAsync();
 }
 
 if (args is ["recovery-codes", var targetUser, ..])
@@ -231,7 +270,9 @@ app.MapAuthEndpoints();
 app.MapSessionEndpoints();
 app.MapAccountEndpoints();
 app.MapNoteEndpoints();
+app.MapShareEndpoints();
 app.MapQuickEndpoints();
+app.MapPushEndpoints();
 
 app.Run();
 
