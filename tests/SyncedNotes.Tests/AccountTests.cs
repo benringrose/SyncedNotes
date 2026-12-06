@@ -252,7 +252,11 @@ public class AccountTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
         Assert.Null(welcome.BinderId);
         Assert.Equal(new[] { "getting-started" }, welcome.Tags);
         Assert.Contains("Markdown", welcome.Content);
-        Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, pull.Binders.Select(b => b.Rev).Append(welcome.Rev).Order());
-        Assert.Equal(5, pull.Cursor);
+
+        // The app shows the onboarding tour once for a new account; the preference syncs like any other.
+        Assert.NotNull(pull.Preferences);
+        Assert.Equal("pending", pull.Preferences.Data.GetProperty("tour").GetString());
+        Assert.Equal(new long[] { 1, 2, 3, 4, 5, 6 }, pull.Binders.Select(b => b.Rev).Append(welcome.Rev).Append(pull.Preferences.Rev).Order());
+        Assert.Equal(6, pull.Cursor);
     }
 }

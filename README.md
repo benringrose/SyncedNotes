@@ -12,6 +12,9 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 
 ## Features
 
+**Getting started**
+- A short **onboarding tour** introduces binders, search, the command palette and offline mode, then points to slash commands, reminders, sharing and export. A new account sees it once, on whichever device it's used first. Take it again from the account menu, or type `>tour` in the command palette.
+
 **Writing**
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.
 - GitHub-flavoured Markdown: tables, task lists you can tick in the preview, and wiki links such as `[[Another note]]`.
@@ -329,7 +332,7 @@ SyncedNotes/
   Pages/                  Razor Pages: app shell, sign-in, register, recover, offline, shared note (/s/{token})
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, search (query language, typo-tolerant matching, search box), editor, list, sidebar, commands/palette, export (HTML/PDF), sharing, lock, settings, reminders, PWA
+  wwwroot/js/app/         jQuery UI modules: store, search (query language, typo-tolerant matching, search box), editor, list, sidebar, commands/palette, export (HTML/PDF), sharing, lock, settings, reminders, onboarding tour, PWA
   wwwroot/js/public/      Script for the shared-note page
   wwwroot/css/export.css  Styles for exported HTML files and PDFs (inlined into every HTML export)
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel

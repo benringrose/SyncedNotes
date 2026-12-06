@@ -63,6 +63,9 @@ await page.check('#savedCodes');
 await page.click('#btnContinue');
 await page.waitForSelector('#app:not([hidden])');
 await page.waitForFunction(() => SN.store.listBinders().length === 4);
+// New accounts start with the onboarding tour. Finish it so it's not in the screenshots (or on the phone).
+await page.waitForSelector('.tour-card');
+await page.evaluate(() => SN.tour.finish());
 
 await page.evaluate(async (notes) => {
   const binders = Object.fromEntries(SN.store.listBinders().map((b) => [b.name, b.id]));
