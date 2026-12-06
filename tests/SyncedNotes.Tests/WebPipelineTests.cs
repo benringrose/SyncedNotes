@@ -28,6 +28,10 @@ public class CsrfProtectionTests(SyncedNotesFactory factory) : IClassFixture<Syn
         { "POST", "/api/account/recovery-codes", true },
         { "POST", "/api/account/passkeys/options", true },
         { "POST", "/api/account/delete", true },
+        { "POST", "/api/shares", true },
+        { "PUT", "/api/shares/{id}", true },
+        { "DELETE", "/api/shares/{id}", true },
+        { "DELETE", "/api/shares", true },
         { "POST", "/api/auth/register/options", false },
         { "POST", "/api/auth/login/options", false },
         { "POST", "/api/auth/recover", false },
@@ -109,6 +113,7 @@ public class CsrfProtectionTests(SyncedNotesFactory factory) : IClassFixture<Syn
     [InlineData("/api/account/tokens")]
     [InlineData("/api/export")]
     [InlineData("/api/auth/status")]
+    [InlineData("/api/shares")]
     public async Task Reads_do_not_need_the_header(string path)
     {
         var (_, client) = await ClientAsync(signedIn: true);
@@ -288,6 +293,7 @@ public class WebPipelineTests(SyncedNotesFactory factory) : IClassFixture<Synced
     [InlineData("/healthz")]
     [InlineData("/api/auth/status")]
     [InlineData("/api/sync")] // 401
+    [InlineData("/s/not-a-link")] // 404
     public async Task Every_response_carries_the_security_headers(string path)
     {
         var response = await factory.CreateAnonymousClient().GetAsync(path);
@@ -314,7 +320,7 @@ public class WebPipelineTests(SyncedNotesFactory factory) : IClassFixture<Synced
     public async Task Html_pages_carry_no_inline_scripts()
     {
         // The CSP allows script-src 'self' only, so inline scripts would be blocked anyway.
-        foreach (var path in new[] { "/offline", "/Account/Recover", "/Account/Register" })
+        foreach (var path in new[] { "/offline", "/Account/Recover", "/Account/Register", "/s/not-a-link" })
         {
             var page = await factory.CreateAnonymousClient().GetAsync(path);
             Assert.Equal("text/html", page.Content.Headers.ContentType!.MediaType);
@@ -377,7 +383,7 @@ public class WebPipelineTests(SyncedNotesFactory factory) : IClassFixture<Synced
     {
         var anonymous = factory.CreateAnonymousClient();
 
-        foreach (var path in new[] { "/api/sync", "/api/session", "/api/account/profile", "/api/export", $"/attachments/{Guid.NewGuid()}" })
+        foreach (var path in new[] { "/api/sync", "/api/session", "/api/account/profile", "/api/export", "/api/shares", $"/attachments/{Guid.NewGuid()}" })
         {
             var response = await anonymous.GetAsync(path);
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

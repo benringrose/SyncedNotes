@@ -149,11 +149,12 @@
 
     /**
      * Links to attachments are files other than images (PDFs, documents and so on): they become download chips with an
-     * icon and the size from the link's title. Files not uploaded yet download from this device.
+     * icon and the size from the link's title. Files not uploaded yet download from this device. Also used by the
+     * shared-note page, which has no copies on the device.
      */
     function enhanceFileLink(a) {
         if (a.classList.contains('attachment-link') || a.querySelector('img')) return;
-        const local = SN.attachments.local(attachmentId(a.getAttribute('href')));
+        const local = SN.attachments ? SN.attachments.local(attachmentId(a.getAttribute('href'))) : null;
         const name = a.textContent.trim() || (local && local.name) || 'file';
         const size = SIZE_TITLE.test(a.title || '') ? a.title : '';
         if (local) {
@@ -231,5 +232,5 @@
         return src;
     }
 
-    SN.markdown = { render, enhance, toggleTask, resolveLanguage, LANGUAGE_MENU };
+    SN.markdown = { render, enhance, enhanceFileLink, toggleTask, resolveLanguage, LANGUAGE_MENU };
 })();

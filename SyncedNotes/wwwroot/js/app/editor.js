@@ -132,6 +132,10 @@
         $('#btnArchive').toggleClass('active', !!note.archived).attr('title', note.archived ? 'Unarchive (Alt+A)' : 'Archive (Alt+A)')
             .find('.bi').attr('class', note.archived ? 'bi bi-archive-fill' : 'bi bi-archive');
         $('[data-archive-label]').text(note.archived ? 'Unarchive' : 'Archive');
+        const shared = SN.shares.isShared(note.id);
+        $('#btnShare').toggleClass('active', shared)
+            .attr('title', shared ? 'Shared with a read-only link: manage links' : 'Share a read-only link')
+            .find('.bi').attr('class', shared ? 'bi bi-globe2' : 'bi bi-share');
 
         const overdue = SN.reminders.isOverdue(note);
         $('#btnReminder').toggleClass('active', !!note.remindAt).attr('aria-pressed', !!note.remindAt)
@@ -722,6 +726,7 @@
             if (source === 'remote') setSaveStatus(note.dirty && note.dirty.length ? 'pending' : 'synced');
         });
         store.on('binders', () => { if (noteId) updateChrome(); });
+        store.on('shares', () => { if (noteId) updateChrome(); });
         store.on('sync', (s) => {
             const note = noteId && store.getNote(noteId);
             if (!note || persistSoon.pending()) return;

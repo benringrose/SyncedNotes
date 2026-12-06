@@ -31,6 +31,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
   - Drop images and other files onto an open note to attach them, or `.md` files anywhere else to import them.
 - Search titles, content and tags (`#tag` filters by tag), with matches highlighted.
+- **Share a note read-only** through a public link that expires after an hour, a day, a week, a month, 90 days or a year, or never. You can change the expiry or turn the link off at any time, and see how often it has been opened.
 
 **Reminders**
 - Set a **reminder** on any note with the bell button or <kbd>Alt</kbd>+<kbd>R</kbd>: pick In 1 hour, This evening, Tomorrow morning or Next week, or choose a date and time.
@@ -64,6 +65,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Hashed API tokens.
   - Quick-add links protected by Fetch Metadata.
   - Attachments are checked on the server. Images are recognised by their content, not their name or declared type. Every other file is served only as a download, in a sandbox, and a type a browser could run (HTML, SVG, XML, JavaScript) is sent as plain binary.
+  - Public links that can't be guessed (192 random bits), are rate-limited, are kept out of search engines, and show the same "not available" page whatever the reason.
 
 **Keyboard and integrations**
 - A **command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) for jumping to notes, tags (`#`), binders (`@`) and every command (`>`). Press <kbd>?</kbd> to see all keyboard shortcuts.
@@ -251,6 +253,18 @@ Turn it on under **Settings → Security**:
 - **Unlock**: with a passkey or an optional 4–12 digit PIN. After 5 wrong PINs, only a passkey works.
 - **Server enforcement**: the lock is stored in the encrypted sign-in cookie, so it can't be cleared from the browser's developer tools. While locked, the server refuses to send any notes (HTTP 423).
 
+### Sharing a note
+
+Open a note and choose **Share**: the share button at the top of the note, **Share read-only link…** in the note's menu or right-click menu, or "Share a read-only link" in the command palette. Pick how long the link lasts and choose **Create link**: the link is copied for you. Anyone who has it can read the note in a browser without signing in.
+
+- **What visitors see**: the note's title, icon, colour, text, the images and files it uses, and when it was last edited. They don't see its tags, binder or your other notes, and they can't change anything: tasks can't be ticked, and links to your other notes are shown as plain text.
+- **Always the latest version**: the link shows the note as it is on the server, so your edits appear once they've synced.
+- **Expiry**: choose 1 hour, 1 day, 7 days, 30 days, 90 days, 1 year or never. You can change it later, which also turns an expired link back on.
+- **Turning links off**: turn one link off in the share dialog, or see and turn off every link under **Settings → Sharing**. A link that's turned off stops working straight away, and sharing the note again creates a new link.
+- **Trash and deletion**: links pause while their note is in the trash and work again if you restore it. Deleting a note forever deletes its links. Expired links are cleaned up 30 days after they expire.
+- **Views**: each link shows how many times it has been opened and when it was last opened. Your own visits while signed in aren't counted.
+- **Privacy**: shared pages are never cached and ask search engines not to index them. Each address can open 300 shared pages or images a minute. Note that a link works for anyone who has it, so share it only with people you'd show the note to.
+
 ### PowerToys Command Palette
 
 There are two ways to connect it. Both are described in detail in [`tools/PowerToys/README.md`](tools/PowerToys/README.md).
@@ -268,16 +282,17 @@ SyncedNotes/
   Program.cs              Composition root: EF Core/SQLite, Identity + passkeys, cookies, rate limits, pipeline
   Data/                   Entities, AppDbContext, EF Core migrations
   Auth/                   Passkey sign-in, app-lock claim, recovery codes, API tokens, registration policy
-  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments (images and files), export, quick API, push devices
+  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments (images and files), export, quick API, push devices, sharing
   Sync/                   Sync protocol models, merge rules (SyncService), validation
   Reminders/              Background service that sends due reminders
   WebPush/                Web Push: message encryption (RFC 8291), VAPID (RFC 8292), push service allowlist, sender
-  Services/               Seeding, export (.zip), cleanup job, service-worker generator
+  Services/               Seeding, export (.zip), public links, cleanup job, service-worker generator
   Infrastructure/         CSRF/lock filters, security headers, quick-add link guard
-  Pages/                  Razor Pages: app shell, sign-in, register, recover, offline
+  Pages/                  Razor Pages: app shell, sign-in, register, recover, offline, shared note (/s/{token})
   ServiceWorker/sw.js     Service worker (served from /sw.js with a content hash)
   wwwroot/js/core/        util, IndexedDB, sync engine and WebAuthn helpers (shared with the service worker)
-  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, lock, settings, reminders, PWA
+  wwwroot/js/app/         jQuery UI modules: store, editor, list, sidebar, commands/palette, sharing, lock, settings, reminders, PWA
+  wwwroot/js/public/      Script for the shared-note page
 docker/                   Dockerfile and docker-compose.yml that build the app from this repository and run it behind a Cloudflare Tunnel
 screenshots/              README screenshots
 tests/SyncedNotes.Tests/  xUnit integration tests (WebApplicationFactory)
@@ -304,7 +319,7 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, CSRF and rate limits, and checks that one account can't see another's notes.
+`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, public links (expiry, turning off, trash, images and files), CSRF and rate limits, and checks that one account can't see another's notes.
 
 End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator. Push messages are delivered to the service worker through the Chrome DevTools Protocol.
 

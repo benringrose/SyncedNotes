@@ -143,6 +143,28 @@ public class ServerSetting
     public string Value { get; set; } = "";
 }
 
+/// <summary>
+/// A read-only public link to one note (<c>/s/{Token}</c>). Anyone with the link can read the note without signing in
+/// until the link expires or its owner turns it off, which deletes the row so the link can never work again.
+/// </summary>
+public class NoteShare
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    public Guid NoteId { get; set; }
+    /// <summary>
+    /// The random secret in the link. Unlike API tokens it is stored as-is, so the owner can copy the link again
+    /// later: it only grants read access to one note, whose text is in this same database anyway.
+    /// </summary>
+    public string Token { get; set; } = "";
+    public long CreatedAt { get; set; }
+    /// <summary>When the link stops working (null = it never expires).</summary>
+    public long? ExpiresAt { get; set; }
+    /// <summary>How many times the public page has been opened.</summary>
+    public long ViewCount { get; set; }
+    public long? LastViewedAt { get; set; }
+}
+
 /// <summary>One-time account recovery code (hashed), used when no passkey is available.</summary>
 public class RecoveryCode
 {

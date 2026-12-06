@@ -46,6 +46,11 @@ public class AppLockTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
         { "POST", "/api/push/subscriptions" },
         { "DELETE", "/api/push/subscriptions/7d0f2a4e-9a51-4c1e-8f43-0d8f1b7c2e11" },
         { "POST", "/api/push/test" },
+        { "GET", "/api/shares" },
+        { "POST", "/api/shares" },
+        { "PUT", "/api/shares/{attachment}" },
+        { "DELETE", "/api/shares/{attachment}" },
+        { "DELETE", "/api/shares" },
     };
 
     [Theory]

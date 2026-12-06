@@ -244,4 +244,6 @@ public static class RateLimits
     public const string Unlock = "unlock";
     public const string Quick = "quick";
     public const string Push = "push";
+    /// <summary>Anonymous visits to public links (pages and their images), per IP address.</summary>
+    public const string Public = "public";
 }

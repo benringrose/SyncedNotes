@@ -262,6 +262,71 @@ test('pastes images as attachments that upload and render', async () => {
   assert.equal(await page.locator('#notePreview img').count(), 1);
 });
 
+test('shares a note through a read-only link that can expire and be turned off', async () => {
+  // The image note from the previous test is open: give it more to render.
+  const md = await page.inputValue('#noteContent');
+  await page.fill('#noteContent', `${md}\n\n## Shared plan\n\n- [ ] Book flights\n\nSee [[Release checklist]]\n\n\`\`\`csharp\nvar ok = true;\n\`\`\`\n`);
+  await page.waitForTimeout(600);
+
+  await page.click('#btnShare');
+  await page.waitForSelector('#shareModal.show');
+  await page.selectOption('#shareExpiry', '24');
+  await page.click('#shareCreate');
+  const link = page.locator('#shareLinks [data-share-url]');
+  await link.waitFor();
+  const url = await link.inputValue();
+  assert.match(url, new RegExp(`^${BASE}/s/[A-Za-z0-9_-]{32}$`));
+  assert.match(await page.textContent('#shareLinks .share-link-meta'), /Active\s+Expires/);
+  await shot('share-dialog');
+  await page.click('#shareModal [data-bs-dismiss="modal"].btn-outline-secondary');
+  await page.waitForSelector('#shareModal', { state: 'hidden' });
+  assert.equal(await page.locator('#btnShare.active .bi-globe2').count(), 1, 'editor shows the note is shared');
+  const noteId = await page.evaluate(() => SN.editor.currentId());
+  assert.equal(await page.locator(`#noteList [data-id="${noteId}"] .shared-icon`).count(), 1, 'list shows the note is shared');
+
+  // A visitor who isn't signed in sees the rendered note and its image, and nothing else.
+  const visitor = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const vp = await visitor.newPage();
+  const visitorErrors = [];
+  const imagePaths = [];
+  vp.on('pageerror', (e) => visitorErrors.push(e.message));
+  vp.on('request', (r) => { if (r.url().includes('/attachments/')) imagePaths.push(new URL(r.url()).pathname); });
+  assert.equal((await vp.goto(url)).status(), 200);
+  await vp.waitForSelector('#noteBody:not([hidden])');
+  assert.equal((await vp.textContent('#publicTitle')).trim(), 'Diagram');
+  assert.equal(await vp.textContent('#noteBody h2'), 'Shared plan');
+  assert.equal(await vp.locator('#noteBody input[data-task]:disabled').count(), 1, 'tasks can\'t be ticked');
+  assert.equal(await vp.locator('#noteBody a[data-wikilink]').count(), 0, 'no links into the owner\'s notes');
+  assert.equal(await vp.textContent('#noteBody .wikilink'), 'Release checklist');
+  assert.ok(await vp.locator('#noteBody code.language-csharp .hljs-keyword').count() > 0);
+  await vp.waitForFunction(() => { const img = document.querySelector('#noteBody img'); return img && img.complete && img.naturalWidth > 0; });
+  assert.ok(imagePaths.length > 0 && imagePaths.every((p) => p.startsWith('/s/')), 'images load through the link');
+  assert.equal(await vp.isHidden('#noteSource'), true);
+  if (SHOTS) await vp.screenshot({ path: `${SHOTS}/public-note.png`, fullPage: true });
+
+  // The owner sees the visit, changes the expiry, finds the link in Settings and turns it off.
+  await page.click('#btnShare');
+  await page.waitForFunction(() => /Opened 1 time/.test((document.querySelector('#shareLinks .share-link-meta') || {}).textContent || ''));
+  await page.selectOption('#shareLinks [data-share-expiry]', 'never');
+  await page.waitForFunction(() => /Never expires/.test(document.querySelector('#shareLinks .share-link-meta').textContent));
+  await page.click('#shareModal [data-cmd="settings.sharing"]');
+  await page.waitForSelector('#set-sharing.active #shareList [data-share]');
+  assert.match(await page.textContent('#shareList'), /Diagram[\s\S]*Never expires/);
+  await page.click('#shareList [data-revoke-share]');
+  await page.waitForSelector('#confirmModal.show');
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => !document.querySelector('#shareList [data-share]'));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settingsModal', { state: 'hidden' });
+  assert.equal(await page.locator('#btnShare.active').count(), 0);
+
+  const gone = await vp.goto(url);
+  assert.equal(gone.status(), 404);
+  assert.match(await vp.textContent('h1'), /This link isn.t available/);
+  assert.deepEqual(visitorErrors, []);
+  await visitor.close();
+});
+
 test('attaches PDFs and other files as download links', async () => {
   await newNote('Contract');
   const pdf = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');

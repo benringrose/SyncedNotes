@@ -11,6 +11,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Binder> Binders => Set<Binder>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<NoteShare> NoteShares => Set<NoteShare>();
     public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
     public DbSet<UserState> UserStates => Set<UserState>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
@@ -64,6 +65,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(t => t.TokenHash).IsUnique();
             e.HasIndex(t => t.UserId);
             e.HasOne<AppUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<NoteShare>(e =>
+        {
+            e.HasKey(s => s.Id);
+            e.Property(s => s.UserId).IsRequired();
+            e.Property(s => s.Token).HasMaxLength(64);
+            e.HasIndex(s => s.Token).IsUnique();
+            e.HasIndex(s => new { s.UserId, s.NoteId });
+            e.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Note>().WithMany().HasForeignKey(s => s.NoteId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<RecoveryCode>(e =>

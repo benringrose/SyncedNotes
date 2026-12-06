@@ -139,17 +139,26 @@ public static class NoteEndpoints
             return ApiProblems.NotFound("Attachment not found.");
         }
 
-        // Images are shown inline; every other file is a download, so the browser never renders it on this origin.
-        // The sandbox policy and nosniff (from SecurityHeadersMiddleware) apply to both.
-        var image = AttachmentRules.IsImage(attachment.ContentType);
-        var disposition = new ContentDispositionHeaderValue(image ? "inline" : "attachment");
-        disposition.SetHttpFileName(attachment.FileName);
+        // Attachments never change once uploaded, so they can be cached forever (privately).
+        return AttachmentFile(context, id, attachment.Data, attachment.ContentType, attachment.FileName,
+            "private, max-age=31536000, immutable");
+    }
+
+    /// <summary>
+    /// Serves an attachment: images inline, every other file as a download, so the browser never renders it on this
+    /// origin. The sandbox policy and nosniff (from SecurityHeadersMiddleware) apply to both. The ETag lets browsers
+    /// revalidate with a cheap 304.
+    /// </summary>
+    internal static IResult AttachmentFile(
+        HttpContext context, Guid id, byte[] data, string contentType, string fileName, string cacheControl)
+    {
+        var disposition = new ContentDispositionHeaderValue(AttachmentRules.IsImage(contentType) ? "inline" : "attachment");
+        disposition.SetHttpFileName(fileName);
 
         var headers = context.Response.Headers;
-        // Attachments never change once uploaded, so they can be cached forever (privately).
-        headers.CacheControl = "private, max-age=31536000, immutable";
+        headers.CacheControl = cacheControl;
         headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
         headers.ContentDisposition = disposition.ToString();
-        return Results.File(attachment.Data, attachment.ContentType, entityTag: new EntityTagHeaderValue($"\"{id:N}\""));
+        return Results.File(data, contentType, entityTag: new EntityTagHeaderValue($"\"{id:N}\""));
     }
 }

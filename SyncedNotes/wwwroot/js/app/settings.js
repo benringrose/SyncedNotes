@@ -252,6 +252,7 @@
     const loaders = {
         security: () => { renderLock(); loadPasskeys(); loadRecovery(); loadProfile(); },
         notifications: renderNotifications,
+        sharing: () => SN.shares.loadSettings(),
         integrations: renderIntegrations,
         data: renderData,
     };

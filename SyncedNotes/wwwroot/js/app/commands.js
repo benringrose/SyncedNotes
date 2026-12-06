@@ -55,6 +55,7 @@
 
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     const noun = (ids) => (ids.length === 1 ? 'Note' : plural(ids.length, 'note'));
+    const sharedWarning = (ids) => (ids.some((id) => SN.shares.hasLinks(id)) ? ` ${ids.length === 1 ? 'Its' : 'Their'} read-only links stop working for good.` : '');
 
     function closeIfOpen(ids) {
         const open = SN.editor.currentId();
@@ -83,7 +84,7 @@
         async deleteForever(ids) {
             const ok = await ui.confirm({
                 title: ids.length === 1 ? 'Delete this note forever?' : `Delete ${ids.length} notes forever?`,
-                body: 'This can\'t be undone. The note will be removed from all your devices.',
+                body: 'This can\'t be undone. The note will be removed from all your devices.' + sharedWarning(ids),
                 okText: 'Delete forever', danger: true,
             });
             if (!ok) return;
@@ -124,7 +125,7 @@
         async emptyTrash() {
             const ids = Array.from(store.state.notes.values()).filter((n) => !n.deleted && n.trashedAt).map((n) => n.id);
             if (!ids.length) return;
-            const ok = await ui.confirm({ title: 'Empty the trash?', body: `${plural(ids.length, 'note')} will be deleted forever on all your devices.`, okText: 'Empty trash', danger: true });
+            const ok = await ui.confirm({ title: 'Empty the trash?', body: `${plural(ids.length, 'note')} will be deleted forever on all your devices.${sharedWarning(ids)}`, okText: 'Empty trash', danger: true });
             if (!ok) return;
             if (ids.includes(SN.editor.currentId())) SN.app.closeNote();
             await store.deleteNotesForever(ids);
@@ -238,6 +239,7 @@
             { label: 'Add tag…', icon: 'bi-tag', action: async () => { const t = await ui.prompt({ title: 'Add tag', label: 'Tag', placeholder: 'e.g. ideas', okText: 'Add' }); if (t) actions.addTag(ids, t); } },
             { label: 'Duplicate', icon: 'bi-copy', action: () => actions.duplicate(id) },
             { label: 'Download as Markdown', icon: 'bi-filetype-md', action: () => exportNote(id) },
+            { label: 'Share read-only link…', icon: SN.shares.isShared(id) ? 'bi-globe2' : 'bi-share', action: () => SN.shares.open(id) },
             { label: 'Copy link', icon: 'bi-link-45deg', action: () => copyLink(id) },
             '-',
             { label: n.archived ? 'Unarchive' : 'Archive', icon: 'bi-archive', shortcut: `${APP_MOD}+A`, action: () => actions.archive(ids) },
@@ -348,6 +350,7 @@
         { id: 'note.export', group: 'Notes', title: 'Download note as Markdown', icon: 'bi-filetype-md', when: hasTarget, run: (c) => exportNote(targetIds(c)[0]) },
         { id: 'note.copyMarkdown', group: 'Notes', title: 'Copy note as Markdown', icon: 'bi-clipboard', when: noteOpen, run: async () => { if (await ui.copyText(currentNote().content || '')) ui.toast('Markdown copied', { type: 'success', timeout: 2000 }); } },
         { id: 'note.copyLink', group: 'Notes', title: 'Copy link to note', icon: 'bi-link-45deg', when: hasTarget, run: (c) => copyLink(targetIds(c)[0]) },
+        { id: 'note.share', group: 'Notes', title: 'Share a read-only link to note', icon: 'bi-share', when: hasTarget, run: (c) => SN.shares.open(targetIds(c)[0]) },
         { id: 'note.print', group: 'Notes', title: 'Print note', icon: 'bi-printer', when: noteOpen, run: printNote },
         { id: 'note.info', group: 'Notes', title: 'Note info', icon: 'bi-info-circle', when: noteOpen, run: () => showInfo(currentNote().id) },
         { id: 'note.close', group: 'Notes', title: 'Close note', icon: 'bi-x-lg', when: noteOpen, run: () => SN.app.closeNote() },
@@ -393,6 +396,7 @@
         { id: 'settings.notifications', group: 'App', title: 'Notification settings', icon: 'bi-bell', run: () => SN.settings.open('notifications') },
         { id: 'settings.security', group: 'App', title: 'Manage passkeys & app lock', icon: 'bi-shield-lock', run: () => SN.settings.open('security') },
         { id: 'settings.integrations', group: 'App', title: 'PowerToys & integrations', icon: 'bi-plug', run: () => SN.settings.open('integrations') },
+        { id: 'settings.sharing', group: 'App', title: 'Manage shared links', icon: 'bi-globe2', run: () => { ui.modal('shareModal').hide(); SN.settings.open('sharing'); } },
         { id: 'help.shortcuts', group: 'App', title: 'Keyboard shortcuts', icon: 'bi-keyboard', keys: '?', run: showShortcuts },
         { id: 'app.install', group: 'App', title: 'Install SyncedNotes as an app', icon: 'bi-download', when: () => SN.pwa && SN.pwa.canInstall(), run: () => SN.pwa.install() },
         { id: 'account.signout', group: 'App', title: 'Sign out', icon: 'bi-box-arrow-right', run: signOut },

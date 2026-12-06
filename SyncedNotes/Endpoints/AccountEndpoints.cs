@@ -245,6 +245,7 @@ public static partial class AccountEndpoints
         }
 
         var userId = user.Id;
+        await db.NoteShares.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
         await db.Notes.Where(n => n.UserId == userId).ExecuteDeleteAsync(ct);
         await db.Binders.Where(b => b.UserId == userId).ExecuteDeleteAsync(ct);
         await db.Attachments.Where(a => a.UserId == userId).ExecuteDeleteAsync(ct);
