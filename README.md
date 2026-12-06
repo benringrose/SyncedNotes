@@ -13,7 +13,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 ## Features
 
 **Getting started**
-- A short **onboarding tour** introduces binders, the command palette and offline mode. A new account sees it once, on whichever device it's used first. Take it again from the account menu, or type `>tour` in the command palette.
+- A short **onboarding tour** introduces binders, search, the command palette and offline mode, then points to slash commands, reminders, sharing and export. A new account sees it once, on whichever device it's used first. Take it again from the account menu, or type `>tour` in the command palette.
 
 **Writing**
 - Notes are stored as **Markdown**. The editor has edit, split and preview modes (<kbd>Ctrl</kbd>+<kbd>E</kbd>), a formatting toolbar, and smart lists: <kbd>Enter</kbd> continues a list and <kbd>Tab</kbd> indents.

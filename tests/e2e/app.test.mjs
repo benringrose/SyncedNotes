@@ -103,6 +103,26 @@ test('shows the onboarding tour once to a new account', async () => {
   await shot('tour-binders');
   await page.click('.tour-card [data-tour="next"]');
 
+  // The search box is highlighted: typing goes to it, and its filters menu steps the tour aside.
+  await step('search');
+  await page.click('#searchInput');
+  await page.keyboard.type('welcom');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.inputValue('#searchInput'), 'welcom');
+  assert.equal(await page.evaluate(() => SN.tour.step()), 'search', 'arrow keys in the search box move the caret, not the tour');
+  await page.click('#btnSearchFilters');
+  await page.waitForSelector('#searchFilterMenu.show');
+  assert.equal(await page.isVisible('#tour'), false);
+  await page.click('#searchFilterMenu [data-search-insert="is:pinned"]');
+  await step('search');
+  await page.waitForSelector('#tour', { state: 'visible' });
+  assert.equal(await page.inputValue('#searchInput'), 'welcom is:pinned');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput', 'the search box keeps the focus');
+  await page.keyboard.press('Escape'); // the search box's: clears the search
+  assert.equal(await page.inputValue('#searchInput'), '');
+  assert.equal(await page.evaluate(() => SN.tour.step()), 'search');
+  await page.click('.tour-card [data-tour="next"]');
+
   // Trying the palette hides the tour; closing the palette moves on.
   await step('palette');
   await page.click('.tour-card [data-tour="try"]');
@@ -455,6 +475,7 @@ test('search finds notes despite typos and remembers recent searches', async () 
   await page.click('#noteList [data-id]:first-child');
 
   // Recent searches appear when the empty search box has the focus, newest first, and survive a reload.
+  await page.evaluate(() => SN.searchBox.recent.load()); // opening the note saved "budget": wait for the write to finish
   await page.reload();
   await page.waitForSelector('#app:not([hidden])');
   await page.click('#searchInput');

@@ -74,7 +74,10 @@ public sealed class SeedService(AppDbContext db, SyncService sync, TimeProvider 
         - [ ] Open the command palette with **Ctrl + K** and type what you want to do
         - [ ] Press **Ctrl + E** to switch between editing, split view and preview
         - [ ] Pin notes, give them a colour or icon, and drag them into a binder
+        - [ ] Type **/** in a note to insert a table, code block, checklist or date
         - [ ] Paste or drop an image, or a file such as a PDF, straight into the editor
+        - [ ] Search with filters such as `binder:Work`, `is:pinned` or `updated:7d`
+        - [ ] Set a reminder with **Alt + R**, or share a read-only link to a note
         - [ ] Turn on **App lock** in *Settings → Security*
 
         > Tip: press **?** to see every keyboard shortcut. To take the tour again, press **Ctrl + K** and type **>tour**.

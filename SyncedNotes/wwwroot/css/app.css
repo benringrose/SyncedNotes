@@ -1310,6 +1310,10 @@ body.app-locked .tour { visibility: hidden !important; }
 .tour-legend .bi { flex: 0 0 auto; font-size: 1rem; }
 .tour-legend .is-synced { color: #30a46c; }
 .tour-legend .is-waiting { color: #d4a106; }
+.tour-filters { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; margin: 0 0 10px; }
+.tour-filters dt { font-weight: normal; }
+.tour-filters dd { margin: 0; }
+.tour-body code { color: var(--sn-accent); font-size: 0.85em; }
 .tour-try { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; border-radius: 8px; }
 .tour-footer { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--sn-border); }
 .tour-dots { display: inline-flex; align-items: center; gap: 5px; }

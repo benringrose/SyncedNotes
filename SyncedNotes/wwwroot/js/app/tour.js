@@ -1,12 +1,13 @@
-/* SyncedNotes – the onboarding tour: a short, skippable walk-through of binders, the command palette and
- * offline mode.
+/* SyncedNotes – the onboarding tour: a short, skippable walk-through of binders, search, the command palette
+ * and offline mode, ending with a few more things to try (slash commands, reminders, sharing and export).
  *
  * New accounts are seeded with the synced preference tour: "pending" (see SeedService), so the tour starts once,
  * on whichever device the account is used first, and finishing or closing it sets tour: "done" for every device.
  * "Take the tour" in the account menu and the command palette replays it at any time.
  *
  * The tour dims the app and highlights one element at a time. The highlighted element stays usable (you can
- * click a binder or the sync status), and the tour steps aside whenever a dialog or the mobile menu opens. */
+ * click a binder, type in the search box or click the sync status), and the tour steps aside whenever a dialog,
+ * the mobile menu or a dropdown from the highlighted element opens. */
 (function ($) {
     'use strict';
     const { util, store, ui, db } = SN;
@@ -37,8 +38,8 @@
             id: 'welcome',
             hero: true,
             title: () => 'Welcome to SyncedNotes',
-            body: () => `<p>Here's a quick look at three things that help you get the most out of your notes:
-                <strong>binders</strong>, the <strong>command palette</strong> and <strong>offline mode</strong>.</p>
+            body: () => `<p>Here's a quick look at four things that help you get the most out of your notes:
+                <strong>binders</strong>, <strong>search</strong>, the <strong>command palette</strong> and <strong>offline mode</strong>.</p>
                 <p class="tour-muted">It takes about a minute.</p>`,
             back: { label: 'Not now', action: 'skip' },
             next: 'Start the tour',
@@ -58,6 +59,23 @@
             tryIt: () => (narrow() ? { label: 'Open the menu', icon: 'bi-list', opens: 'sidebar', run: openMenu } : null),
         },
         {
+            id: 'search',
+            counted: true,
+            title: () => 'Find any note',
+            target: () => document.querySelector('#listPane .search-box'),
+            placement: () => 'right',
+            body: () => `<p>Search looks through titles, text and tags as you type, and forgives typos. Add filters to narrow it down:</p>
+                <dl class="tour-filters">
+                    <dt><code>"exact words"</code></dt><dd>A phrase, word for word</dd>
+                    <dt><code>binder:Work</code></dt><dd>Notes in a binder</dd>
+                    <dt><code>is:pinned</code></dt><dd>Pinned notes (or <code>has:image</code>)</dd>
+                    <dt><code>updated:7d</code></dt><dd>Edited in the last week</dd>
+                </dl>
+                <p class="tour-muted">${touchOnly()
+                ? 'Tap <i class="bi bi-funnel" role="img" aria-label="Search filters"></i> in the search box for every filter.'
+                : `Select <i class="bi bi-funnel" role="img" aria-label="Search filters"></i> for every filter, or press ${kbd('/')} to jump to the search box.`}</p>`,
+        },
+        {
             id: 'palette',
             counted: true,
             title: () => 'Meet the command palette',
@@ -66,7 +84,7 @@
                 : `Press ${kbd('Ctrl+K')} anywhere to find a note or run any command without leaving the keyboard.`}
                 Start with a symbol to narrow it down:</p>
                 <ul class="tour-keys">
-                    <li><kbd>&gt;</kbd><span>Commands, like <em>New note</em> or <em>Dark theme</em></span></li>
+                    <li><kbd>&gt;</kbd><span>Commands, like <em>Remind me</em>, <em>Export as PDF</em> or <em>Dark theme</em></span></li>
                     <li><kbd>#</kbd><span>Tags</span></li>
                     <li><kbd>@</kbd><span>Binders, or move the open note into one</span></li>
                 </ul>`,
@@ -78,7 +96,7 @@
             title: () => 'Keep writing offline',
             target: () => (narrow() ? menuButton() : document.getElementById('syncStatus')),
             placement: () => (narrow() ? 'bottom' : 'right'),
-            body: () => `<p>Notes are saved on this device first, so SyncedNotes works without a connection.
+            body: () => `<p>Notes, images and files are saved on this device first, so SyncedNotes works without a connection.
                 Changes sync when you're back online, and nothing is lost if two devices edit the same note.</p>
                 <ul class="tour-legend">
                     <li><i class="bi bi-cloud-check is-synced" aria-hidden="true"></i><span><strong>Synced</strong>: up to date on all your devices</span></li>
@@ -94,8 +112,14 @@
             id: 'done',
             hero: true,
             title: () => 'You\'re all set',
-            body: () => `${store.findNoteByTitle('Welcome to SyncedNotes') ? '<p>Your pinned <strong>Welcome to SyncedNotes</strong> note has a few more things to try.</p>' : ''}
-                <p>To see this tour again, choose <strong>Take the tour</strong> from the account menu or the command palette.</p>
+            body: () => `<p>A few more things to try in a note:</p>
+                <ul class="tour-legend">
+                    <li><i class="bi bi-slash-square" aria-hidden="true"></i><span>Type <kbd>/</kbd> to insert a table, code block, checklist or date</span></li>
+                    <li><i class="bi bi-bell" aria-hidden="true"></i><span>Set a reminder${touchOnly() ? '' : ` (${kbd('Alt+R')})`} and get notified when it's due</span></li>
+                    <li><i class="bi bi-share" aria-hidden="true"></i><span>Share a read-only link, or export it as HTML or PDF</span></li>
+                </ul>
+                <p>${store.findNoteByTitle('Welcome to SyncedNotes') ? 'Your pinned <strong>Welcome to SyncedNotes</strong> note has more ideas. ' : ''}To see this tour again,
+                choose <strong>Take the tour</strong> from the account menu or the command palette.</p>
                 ${touchOnly() ? '' : `<p class="tour-muted">Press ${kbd('?')} to see every keyboard shortcut.</p>`}
                 ${SN.pwa && SN.pwa.canInstall() ? '<p class="tour-muted">Install SyncedNotes to open it in its own window, straight from your desktop or home screen.</p>' : ''}`,
             tryIt: () => (SN.pwa && SN.pwa.canInstall() ? { label: 'Install the app', icon: 'bi-download', run: () => SN.pwa.install() } : null),
@@ -185,7 +209,13 @@
         $card.removeClass('entering nudge');
         void $card[0].offsetWidth;
         $card.addClass('entering');
-        $card[0].focus({ preventScroll: true });
+        if (!typingInTarget()) $card[0].focus({ preventScroll: true });
+    }
+
+    /** The search box (or another text field in the highlighted element) has the focus. */
+    function typingInTarget(el) {
+        el = el || document.activeElement;
+        return !!(target && el && target.contains(el) && el.matches('input, textarea'));
     }
 
     /** The highlighted area in viewport coordinates, or null if there's nothing visible to highlight. */
@@ -306,6 +336,8 @@
     // ------------------------------------------------------------------ Dialogs and the mobile menu
     function onOverlayShow(e) {
         if (!active || paused) return;
+        // Only the highlighted element can be clicked, so any dropdown that opens is one of its own.
+        if (e.type === 'show' && e.namespace === 'bs.dropdown' && !(target && target.contains(e.target))) return;
         paused = true;
         pausedBy = e.target && e.target.id;
         $root.prop('hidden', true);
@@ -346,6 +378,8 @@
         if (document.querySelector('.ctx-menu')) return; // opened from the highlighted area; it handles its own keys
         const mod = e.ctrlKey || e.metaKey;
         if (mod && !e.altKey && (e.code === 'KeyK' || e.code === 'KeyP' || (e.shiftKey && e.code === 'KeyL'))) return;
+        // Typing in the highlighted search box: the keys are the box's, apart from Tab (back to the card) and shortcuts.
+        if (!mod && !e.altKey && e.key !== 'Tab' && typingInTarget(e.target)) return;
         e.stopPropagation(); // keep the app's shortcuts from acting behind the tour
         const plain = !mod && !e.altKey && !e.shiftKey;
         if (e.key === 'Escape') { e.preventDefault(); close({ skipped: index < STEPS.length - 1 }); }
@@ -360,8 +394,8 @@
         $(window).on('resize.sntour orientationchange.sntour', schedulePosition);
         document.addEventListener('scroll', schedulePosition, true);
         document.addEventListener('keydown', onKeyDown, true);
-        $(document).on('show.bs.modal.sntour show.bs.offcanvas.sntour', onOverlayShow)
-            .on('hidden.bs.modal.sntour hidden.bs.offcanvas.sntour', onOverlayHidden);
+        $(document).on('show.bs.modal.sntour show.bs.offcanvas.sntour show.bs.dropdown.sntour', onOverlayShow)
+            .on('hidden.bs.modal.sntour hidden.bs.offcanvas.sntour hidden.bs.dropdown.sntour', onOverlayHidden);
         if (window.ResizeObserver) resizeObserver = new ResizeObserver(schedulePosition);
     }
 
