@@ -21,7 +21,7 @@
     const hasTarget = (ctx) => targetIds(ctx).length > 0;
 
     // ------------------------------------------------------------------ Undoable note actions
-    const ACTION_FIELDS = ['pinned', 'archived', 'trashedAt', 'binderId', 'color', 'icon', 'tags', 'sortOrder'];
+    const ACTION_FIELDS = ['pinned', 'archived', 'trashedAt', 'binderId', 'color', 'icon', 'tags', 'sortOrder', 'remindAt'];
     const history = { done: [], undone: [] };
     const pick = (n) => { const o = {}; ACTION_FIELDS.forEach((f) => { o[f] = Array.isArray(n[f]) ? n[f].slice() : n[f]; }); return o; };
 
@@ -55,6 +55,7 @@
 
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     const noun = (ids) => (ids.length === 1 ? 'Note' : plural(ids.length, 'note'));
+    const sharedWarning = (ids) => (ids.some((id) => SN.shares.hasLinks(id)) ? ` ${ids.length === 1 ? 'Its' : 'Their'} read-only links stop working for good.` : '');
 
     function closeIfOpen(ids) {
         const open = SN.editor.currentId();
@@ -83,7 +84,7 @@
         async deleteForever(ids) {
             const ok = await ui.confirm({
                 title: ids.length === 1 ? 'Delete this note forever?' : `Delete ${ids.length} notes forever?`,
-                body: 'This can\'t be undone. The note will be removed from all your devices.',
+                body: 'This can\'t be undone. The note will be removed from all your devices.' + sharedWarning(ids),
                 okText: 'Delete forever', danger: true,
             });
             if (!ok) return;
@@ -100,6 +101,9 @@
             tag = util.normalizeTag(tag);
             if (!tag) return;
             await perform(`Tagged #${tag}`, ids, (n) => ((n.tags || []).some((t) => t.toLowerCase() === tag.toLowerCase()) ? {} : { tags: [...(n.tags || []), tag] }));
+        },
+        async remind(ids, remindAt, label) {
+            await perform(label || (remindAt ? `Reminder set for ${util.formatReminder(remindAt)}` : 'Reminder removed'), ids, () => ({ remindAt: remindAt || null }));
         },
         async style(ids) {
             const first = store.getNote(ids[0]);
@@ -121,7 +125,7 @@
         async emptyTrash() {
             const ids = Array.from(store.state.notes.values()).filter((n) => !n.deleted && n.trashedAt).map((n) => n.id);
             if (!ids.length) return;
-            const ok = await ui.confirm({ title: 'Empty the trash?', body: `${plural(ids.length, 'note')} will be deleted forever on all your devices.`, okText: 'Empty trash', danger: true });
+            const ok = await ui.confirm({ title: 'Empty the trash?', body: `${plural(ids.length, 'note')} will be deleted forever on all your devices.${sharedWarning(ids)}`, okText: 'Empty trash', danger: true });
             if (!ok) return;
             if (ids.includes(SN.editor.currentId())) SN.app.closeNote();
             await store.deleteNotesForever(ids);
@@ -229,10 +233,13 @@
                     { label: 'New binder…', icon: 'bi-plus-lg', action: async () => { const b = await newBinder(); if (b) actions.move(ids, b.id); } },
                 ],
             },
+            { label: n.remindAt ? 'Edit reminder…' : 'Remind me…', icon: 'bi-bell', shortcut: `${APP_MOD}+R`, action: () => SN.reminders.openDialog(ids) },
+            ...(n.remindAt ? [{ label: 'Remove reminder', icon: 'bi-bell-slash', action: () => SN.reminders.set(ids, null) }] : []),
             { label: 'Colour & icon…', icon: 'bi-palette', action: () => actions.style(ids) },
             { label: 'Add tag…', icon: 'bi-tag', action: async () => { const t = await ui.prompt({ title: 'Add tag', label: 'Tag', placeholder: 'e.g. ideas', okText: 'Add' }); if (t) actions.addTag(ids, t); } },
             { label: 'Duplicate', icon: 'bi-copy', action: () => actions.duplicate(id) },
             { label: 'Download as Markdown', icon: 'bi-filetype-md', action: () => exportNote(id) },
+            { label: 'Share read-only link…', icon: SN.shares.isShared(id) ? 'bi-globe2' : 'bi-share', action: () => SN.shares.open(id) },
             { label: 'Copy link', icon: 'bi-link-45deg', action: () => copyLink(id) },
             '-',
             { label: n.archived ? 'Unarchive' : 'Archive', icon: 'bi-archive', shortcut: `${APP_MOD}+A`, action: () => actions.archive(ids) },
@@ -316,6 +323,7 @@
             danger: pending > 0,
         });
         if (!ok) return;
+        await SN.reminders.signOut();
         let redirect = '/Account/Login?signedOut=true';
         try { redirect = (await ui.api('POST', '/api/logout')).redirect || redirect; } catch { /* offline: still clear locally */ }
         await SN.app.clearLocalData();
@@ -334,17 +342,22 @@
         { id: 'note.trash', group: 'Notes', title: 'Move note to trash', icon: 'bi-trash3', keys: `${APP_MOD}+Delete`, when: hasTarget, run: (c) => actions.trash(targetIds(c)) },
         { id: 'note.restore', group: 'Notes', title: 'Restore note from trash', icon: 'bi-arrow-counterclockwise', when: (c) => hasTarget(c) && store.getNote(targetIds(c)[0]).trashedAt, run: (c) => actions.restore(targetIds(c)) },
         { id: 'note.deleteForever', group: 'Notes', title: 'Delete note forever', icon: 'bi-x-octagon', when: hasTarget, run: (c) => actions.deleteForever(targetIds(c)) },
+        { id: 'note.reminder', group: 'Notes', title: 'Remind me about note…', icon: 'bi-bell', keys: `${APP_MOD}+R`, when: (c) => hasTarget(c) && !store.getNote(targetIds(c)[0]).trashedAt, run: (c) => SN.reminders.openDialog(targetIds(c)) },
+        { id: 'note.reminderSnooze', group: 'Notes', title: 'Snooze reminder for 1 hour', icon: 'bi-alarm', when: (c) => hasTarget(c) && store.getNote(targetIds(c)[0]).remindAt, run: (c) => SN.reminders.snooze(targetIds(c)) },
+        { id: 'note.reminderDone', group: 'Notes', title: 'Mark reminder done', icon: 'bi-check2-circle', when: (c) => hasTarget(c) && store.getNote(targetIds(c)[0]).remindAt, run: (c) => SN.reminders.done(targetIds(c)) },
         { id: 'note.style', group: 'Notes', title: 'Change note colour & icon', icon: 'bi-palette', when: hasTarget, run: (c) => actions.style(targetIds(c)) },
         { id: 'note.duplicate', group: 'Notes', title: 'Duplicate note', icon: 'bi-copy', when: hasTarget, run: (c) => actions.duplicate(targetIds(c)[0]) },
         { id: 'note.export', group: 'Notes', title: 'Download note as Markdown', icon: 'bi-filetype-md', when: hasTarget, run: (c) => exportNote(targetIds(c)[0]) },
         { id: 'note.copyMarkdown', group: 'Notes', title: 'Copy note as Markdown', icon: 'bi-clipboard', when: noteOpen, run: async () => { if (await ui.copyText(currentNote().content || '')) ui.toast('Markdown copied', { type: 'success', timeout: 2000 }); } },
         { id: 'note.copyLink', group: 'Notes', title: 'Copy link to note', icon: 'bi-link-45deg', when: hasTarget, run: (c) => copyLink(targetIds(c)[0]) },
+        { id: 'note.share', group: 'Notes', title: 'Share a read-only link to note', icon: 'bi-share', when: hasTarget, run: (c) => SN.shares.open(targetIds(c)[0]) },
         { id: 'note.print', group: 'Notes', title: 'Print note', icon: 'bi-printer', when: noteOpen, run: printNote },
         { id: 'note.info', group: 'Notes', title: 'Note info', icon: 'bi-info-circle', when: noteOpen, run: () => showInfo(currentNote().id) },
         { id: 'note.close', group: 'Notes', title: 'Close note', icon: 'bi-x-lg', when: noteOpen, run: () => SN.app.closeNote() },
         { id: 'note.next', group: 'Notes', title: 'Next note', icon: 'bi-arrow-down', keys: `${APP_MOD}+↓`, run: () => SN.app.stepNote(1) },
         { id: 'note.prev', group: 'Notes', title: 'Previous note', icon: 'bi-arrow-up', keys: `${APP_MOD}+↑`, run: () => SN.app.stepNote(-1) },
         { id: 'note.addTag', group: 'Notes', title: 'Add tag to note', icon: 'bi-tag', when: noteOpen, run: () => $('#tagInput').trigger('focus') },
+        { id: 'note.attach', group: 'Notes', title: 'Attach a file to note', icon: 'bi-paperclip', when: () => noteOpen() && !SN.editor.isReadOnly(), run: () => SN.editor.format('attach') },
         { id: 'notes.import', group: 'Notes', title: 'Import Markdown files', icon: 'bi-file-earmark-arrow-up', run: () => $('#importFileInput').val('').trigger('click') },
         { id: 'notes.exportAll', group: 'Notes', title: 'Export all notes (.zip)', icon: 'bi-file-earmark-zip', run: () => { location.href = '/api/export'; } },
         { id: 'trash.empty', group: 'Notes', title: 'Empty trash', icon: 'bi-trash3', run: () => actions.emptyTrash() },
@@ -355,7 +368,7 @@
         { id: 'binder.edit', group: 'Binders', title: 'Edit current binder', icon: 'bi-pencil', when: () => store.state.view.type === 'binder', run: () => editBinder(store.state.view.id) },
         { id: 'binder.delete', group: 'Binders', title: 'Delete current binder', icon: 'bi-trash3', when: () => store.state.view.type === 'binder', run: () => deleteBinder(store.state.view.id) },
 
-        goCmd('all', 'all notes', 'bi-journal-text'), goCmd('pinned', 'pinned notes', 'bi-pin-angle'),
+        goCmd('all', 'all notes', 'bi-journal-text'), goCmd('pinned', 'pinned notes', 'bi-pin-angle'), goCmd('reminders', 'reminders', 'bi-bell'),
         goCmd('unfiled', 'unfiled notes', 'bi-inbox'), goCmd('archive', 'archive', 'bi-archive'), goCmd('trash', 'trash', 'bi-trash3'),
         { id: 'search.focus', group: 'Go to', title: 'Search notes', icon: 'bi-search', keys: '/', run: () => SN.app.focusSearch() },
         { id: 'palette.open', group: 'Go to', title: 'Command palette', icon: 'bi-command', keys: 'Ctrl+K', run: () => palette.open('') },
@@ -380,8 +393,10 @@
         { id: 'sync.now', group: 'App', title: 'Save & sync now', icon: 'bi-arrow-repeat', keys: 'Ctrl+S', run: async () => { await SN.editor.flush(); await SN.syncer.now(); if (SN.syncer.status === 'synced') ui.toast('All changes synced', { type: 'success', timeout: 1800 }); else if (SN.syncer.status === 'offline') ui.toast('You\'re offline – changes are saved on this device and will sync later.', { type: 'warning' }); } },
         { id: 'app.lock', group: 'App', title: 'Lock app', icon: 'bi-lock', keys: 'Ctrl+Shift+L', run: () => SN.lock.lock({ reason: 'manual' }) },
         { id: 'settings.open', group: 'App', title: 'Settings', icon: 'bi-gear', keys: 'Ctrl+,', run: (c) => SN.settings.open(c.tab) },
+        { id: 'settings.notifications', group: 'App', title: 'Notification settings', icon: 'bi-bell', run: () => SN.settings.open('notifications') },
         { id: 'settings.security', group: 'App', title: 'Manage passkeys & app lock', icon: 'bi-shield-lock', run: () => SN.settings.open('security') },
         { id: 'settings.integrations', group: 'App', title: 'PowerToys & integrations', icon: 'bi-plug', run: () => SN.settings.open('integrations') },
+        { id: 'settings.sharing', group: 'App', title: 'Manage shared links', icon: 'bi-globe2', run: () => { ui.modal('shareModal').hide(); SN.settings.open('sharing'); } },
         { id: 'help.shortcuts', group: 'App', title: 'Keyboard shortcuts', icon: 'bi-keyboard', keys: '?', run: showShortcuts },
         { id: 'app.install', group: 'App', title: 'Install SyncedNotes as an app', icon: 'bi-download', when: () => SN.pwa && SN.pwa.canInstall(), run: () => SN.pwa.install() },
         { id: 'account.signout', group: 'App', title: 'Sign out', icon: 'bi-box-arrow-right', run: signOut },
@@ -570,6 +585,7 @@
                 if (code === 'KeyN') return trigger('note.new');
                 if (code === 'KeyP') return trigger('note.pin');
                 if (code === 'KeyA') return trigger('note.archive');
+                if (code === 'KeyR') return trigger('note.reminder');
                 if (code === 'Delete' || code === 'Backspace') return trigger('note.trash');
                 if (code === 'KeyV') return trigger('view.toggle');
                 if (code === 'KeyT') return trigger('theme.cycle');

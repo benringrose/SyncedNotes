@@ -27,6 +27,12 @@ public sealed class FactoryOptions
 
     /// <summary>When set, the app (including the Identity cookie handlers) runs on this fake clock.</summary>
     public FakeTimeProvider? Clock { get; init; }
+
+    /// <summary>Extra configuration values, such as <c>WebPush:Enabled</c>.</summary>
+    public Dictionary<string, string> Settings { get; init; } = [];
+
+    /// <summary>Replaces services after the app registered its own (for example a fake push service).</summary>
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
 }
 
 /// <summary>
@@ -65,10 +71,16 @@ public class SyncedNotesFactory : WebApplicationFactory<Program>
         // the configuration reads at the top of Program.cs (DataDirectory, DisableBackgroundCleanup).
         builder.UseSetting("DataDirectory", DataDirectory);
         builder.UseSetting("DisableBackgroundCleanup", "true");
+        // Tests run the reminder service themselves (ReminderService.RunOnceAsync) so nothing is sent behind their back.
+        builder.UseSetting("DisableBackgroundReminders", "true");
         builder.UseSetting("Auth:Registration", _options.Registration);
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Warning");
         builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Warning");
+        foreach (var (key, value) in _options.Settings)
+        {
+            builder.UseSetting(key, value);
+        }
 
         builder.ConfigureTestServices(services =>
         {
@@ -95,6 +107,8 @@ public class SyncedNotesFactory : WebApplicationFactory<Program>
                 services.PostConfigure<SecurityStampValidatorOptions>(o => o.TimeProvider = clock);
                 services.PostConfigureAll<CookieAuthenticationOptions>(o => o.TimeProvider = clock);
             }
+
+            _options.ConfigureServices?.Invoke(services);
         });
     }
 

@@ -49,6 +49,14 @@ public class Note
     public long? TrashedAt { get; set; }
     /// <summary>Manual (drag &amp; drop) ordering key; lower sorts first.</summary>
     public double SortOrder { get; set; }
+    /// <summary>When to remind the user about this note (null = no reminder). Synced like any other field.</summary>
+    public long? RemindAt { get; set; }
+    /// <summary>
+    /// Server-only: when the reminder for the current <see cref="RemindAt"/> was handled (notified or skipped).
+    /// Cleared whenever <see cref="RemindAt"/> changes, which arms the reminder again. Never sent to clients and
+    /// never bumps <see cref="Rev"/>.
+    /// </summary>
+    public long? ReminderSentAt { get; set; }
     public long CreatedAt { get; set; }
     /// <summary>Last time the title or content was modified.</summary>
     public long UpdatedAt { get; set; }
@@ -75,7 +83,10 @@ public class Binder
     public bool IsDeleted { get; set; }
 }
 
-/// <summary>An image pasted or dropped into a note. Referenced from Markdown as /attachments/{id}.</summary>
+/// <summary>
+/// An image or other file (such as a PDF) pasted, dropped or attached into a note. Referenced from Markdown as
+/// /attachments/{id}: images as <c>![alt](…)</c>, other files as download links <c>[name](…)</c>.
+/// </summary>
 public class Attachment
 {
     public Guid Id { get; set; }
@@ -99,6 +110,59 @@ public class ApiToken
     public string Prefix { get; set; } = "";
     public long CreatedAt { get; set; }
     public long? LastUsedAt { get; set; }
+}
+
+/// <summary>
+/// A browser that receives reminder notifications through Web Push (one per device and browser profile).
+/// The endpoint and keys come from the browser's <c>PushSubscription</c>.
+/// </summary>
+public class PushSubscription
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    /// <summary>The push service URL. It works like a capability, so it is never sent back to clients.</summary>
+    public string Endpoint { get; set; } = "";
+    /// <summary>The browser's P-256 public key (65-byte uncompressed point, base64url).</summary>
+    public string P256dh { get; set; } = "";
+    /// <summary>The browser's 16-byte authentication secret (base64url).</summary>
+    public string Auth { get; set; } = "";
+    /// <summary>A label for the device, such as "Chrome on Windows".</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The app's origin when the device subscribed; the default VAPID contact (sub) for its messages.</summary>
+    public string? Origin { get; set; }
+    public long CreatedAt { get; set; }
+    public long? LastSuccessAt { get; set; }
+    /// <summary>Consecutive failed deliveries; the subscription is removed after too many.</summary>
+    public int FailureCount { get; set; }
+}
+
+/// <summary>Server-wide values generated once and kept in the database, such as the VAPID key pair.</summary>
+public class ServerSetting
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
+/// <summary>
+/// A read-only public link to one note (<c>/s/{Token}</c>). Anyone with the link can read the note without signing in
+/// until the link expires or its owner turns it off, which deletes the row so the link can never work again.
+/// </summary>
+public class NoteShare
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    public Guid NoteId { get; set; }
+    /// <summary>
+    /// The random secret in the link. Unlike API tokens it is stored as-is, so the owner can copy the link again
+    /// later: it only grants read access to one note, whose text is in this same database anyway.
+    /// </summary>
+    public string Token { get; set; } = "";
+    public long CreatedAt { get; set; }
+    /// <summary>When the link stops working (null = it never expires).</summary>
+    public long? ExpiresAt { get; set; }
+    /// <summary>How many times the public page has been opened.</summary>
+    public long ViewCount { get; set; }
+    public long? LastViewedAt { get; set; }
 }
 
 /// <summary>One-time account recovery code (hashed), used when no passkey is available.</summary>

@@ -12,7 +12,7 @@
         const parts = location.hash.replace(/^#\/?/, '').split('/').filter((p, i) => p || i === 0).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
         let view = { type: 'all', id: null };
         let i = 0;
-        if (['pinned', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
+        if (['pinned', 'reminders', 'unfiled', 'archive', 'trash', 'all'].includes(parts[0])) { view = { type: parts[0], id: null }; i = 1; }
         else if ((parts[0] === 'binder' || parts[0] === 'tag') && parts[1]) { view = { type: parts[0], id: parts[1] }; i = 2; }
         const noteId = parts[i] === 'note' ? parts[i + 1] || null : null;
         return { view, noteId };
@@ -141,6 +141,7 @@
 
         async clearLocalData() {
             try { await db.wipe(); } catch { /* ignore */ }
+            await SN.reminders.forgetBrowserSubscription();
             await SN.pwa.clearCaches();
             try { sessionStorage.clear(); } catch { /* ignore */ }
         },
@@ -293,34 +294,35 @@
             }
         });
 
-        // Drop Markdown/text files anywhere to import them (images are handled by the editor).
+        // Drop Markdown/text files anywhere to import them. Files dropped onto an open note are attached by the editor.
+        // Until the drop only the files' types are known: Markdown usually has none, or a text/ type.
         let depth = 0;
-        const isImportDrag = (dt) => dt && Array.from(dt.items || []).some((i) => i.kind === 'file' && !/^image\//.test(i.type));
+        const isFileDrag = (dt) => dt && Array.from(dt.types || []).includes('Files');
+        const mayImport = (dt) => Array.from(dt.items || []).some((i) => i.kind === 'file' && (!i.type || /^text\//.test(i.type)));
+        // Captured, because the editor stops drops it handles from reaching the window.
+        window.addEventListener('drop', () => { depth = 0; $('#appDropOverlay').prop('hidden', true); }, true);
         $(window).on('dragenter', (e) => {
-            if (!isImportDrag(e.originalEvent.dataTransfer)) return;
+            const dt = e.originalEvent.dataTransfer;
+            if (!isFileDrag(dt)) return;
             depth++;
-            $('#appDropOverlay').prop('hidden', false);
+            // Entering an element fires before leaving the previous one, so this follows the pointer.
+            $('#appDropOverlay').prop('hidden', !mayImport(dt) || SN.editor.acceptsDrop(e.target));
         }).on('dragleave', (e) => {
-            if (!isImportDrag(e.originalEvent.dataTransfer)) return;
+            if (!isFileDrag(e.originalEvent.dataTransfer)) return;
             depth = Math.max(0, depth - 1);
             if (!depth) $('#appDropOverlay').prop('hidden', true);
         }).on('dragover', (e) => {
-            const dt = e.originalEvent.dataTransfer;
-            if (dt && Array.from(dt.types || []).includes('Files')) e.preventDefault();
+            if (isFileDrag(e.originalEvent.dataTransfer)) e.preventDefault();
         }).on('drop', async (e) => {
             const dt = e.originalEvent.dataTransfer;
             if (!dt || !dt.files || !dt.files.length) return;
             e.preventDefault();
-            depth = 0;
-            $('#appDropOverlay').prop('hidden', true);
-            const files = Array.from(dt.files).filter((f) => !/^image\//.test(f.type));
-            if (!files.length) return;
-            const notes = await store.importFiles(files);
+            const notes = await store.importFiles(Array.from(dt.files));
             if (notes.length) {
                 ui.toast(`Imported ${notes.length} note${notes.length === 1 ? '' : 's'}`, { type: 'success' });
                 app.openNote(notes[0].id);
             } else {
-                ui.toast('Drop .md or .txt files to import them as notes.', { type: 'warning' });
+                ui.toast('Drop .md or .txt files here to import them as notes. To attach a file, drop it onto an open note.', { type: 'warning' });
             }
         });
 
@@ -400,7 +402,11 @@
         }
         if (fresh) {
             const localUser = await db.getMeta('userId');
-            if (localUser && localUser !== fresh.userId) await db.wipe(); // a different account used this device before
+            if (localUser && localUser !== fresh.userId) {
+                // A different account used this device before.
+                await db.wipe();
+                await SN.reminders.forgetBrowserSubscription();
+            }
             await db.setMeta('userId', fresh.userId);
             await db.setMeta('session', fresh);
         }
@@ -435,6 +441,7 @@
         SN.sidebar.init();
         SN.commands.init();
         SN.settings.init();
+        SN.shares.init();
         bindGlobal();
         renderUser();
 
@@ -454,6 +461,7 @@
         SN.syncer.now();
         SN.pwa.init();
         SN.pwa.initLaunchQueue(handleLaunch);
+        SN.reminders.init();
         if (!fresh) SN.syncer.status = navigator.onLine ? 'error' : 'offline';
         renderSyncStatus(SN.syncer);
     }

@@ -236,7 +236,8 @@
         } catch {
             const ta = Object.assign(document.createElement('textarea'), { value: text });
             ta.style.cssText = 'position:fixed;opacity:0';
-            document.body.appendChild(ta);
+            // Inside an open dialog, or its focus trap takes the focus (and the selection) straight back.
+            ($('.modal.show').last()[0] || document.body).appendChild(ta);
             ta.select();
             const ok = document.execCommand('copy');
             ta.remove();

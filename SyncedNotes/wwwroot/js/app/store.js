@@ -7,7 +7,7 @@
         theme: 'auto', viewMode: 'list', sort: 'updated', sortDir: 'desc', showSnippets: true,
         editorMode: 'split', font: 'sans', fontSize: 15, spellcheck: true, toolbar: true, syncScroll: true, slashCommands: true,
     };
-    const NOTE_FIELDS = ['binderId', 'title', 'content', 'color', 'icon', 'tags', 'pinned', 'archived', 'trashedAt', 'sortOrder'];
+    const NOTE_FIELDS = ['binderId', 'title', 'content', 'color', 'icon', 'tags', 'pinned', 'archived', 'trashedAt', 'sortOrder', 'remindAt'];
     const BINDER_FIELDS = ['name', 'color', 'icon', 'sortOrder'];
 
     const state = {
@@ -82,6 +82,8 @@
         if (!visible(n)) return false;
         if (view.type === 'trash') return !!n.trashedAt;
         if (n.trashedAt) return false;
+        // Reminders include archived notes: archiving a note with a reminder is a way to set it aside until then.
+        if (view.type === 'reminders') return !!n.remindAt;
         if (view.type === 'archive') return !!n.archived;
         if (n.archived) return false;
         switch (view.type) {
@@ -125,8 +127,10 @@
     function visibleNotes() {
         const parsed = parseSearch(state.search);
         const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && matchesSearch(n, parsed));
-        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt : comparator(state.prefs));
-        const splitPins = !['trash', 'archive', 'pinned'].includes(state.view.type);
+        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
+            : state.view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
+                : comparator(state.prefs));
+        const splitPins = !['trash', 'archive', 'pinned', 'reminders'].includes(state.view.type);
         return {
             pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
             others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
@@ -135,10 +139,12 @@
     }
 
     function counts() {
-        const c = { all: 0, pinned: 0, unfiled: 0, archive: 0, trash: 0, binders: {}, tags: {} };
+        const c = { all: 0, pinned: 0, unfiled: 0, archive: 0, trash: 0, reminders: 0, overdue: 0, binders: {}, tags: {} };
+        const now = Date.now();
         for (const n of state.notes.values()) {
             if (!visible(n)) continue;
             if (n.trashedAt) { c.trash++; continue; }
+            if (n.remindAt) { c.reminders++; if (n.remindAt <= now) c.overdue++; }
             if (n.archived) { c.archive++; continue; }
             c.all++;
             if (n.pinned) c.pinned++;
@@ -253,6 +259,7 @@
             archived: !!init.archived,
             trashedAt: null,
             sortOrder: typeof init.sortOrder === 'number' ? init.sortOrder : minSortOrder(state.notes) - 1,
+            remindAt: init.remindAt || null,
             createdAt: init.createdAt || now,
             updatedAt: init.updatedAt || now,
             rev: 0,
@@ -387,41 +394,72 @@
         emit('select', state.selectedId);
     }
 
-    // ------------------------------------------------------------------ Attachments (images)
-    const localUrls = new Map();
+    // ------------------------------------------------------------------ Attachments (images and other files)
+    /** Object URLs (and names) of attachments stored on this device, so they show before they're uploaded. */
+    const locals = new Map();
     const pendingUploads = new Set();
+
+    /** Files other than images are only ever downloaded, so their local copy is typed as plain binary. */
+    function addLocal(a) {
+        if (!a.blob || locals.has(a.id)) return;
+        const isFile = a.kind === 'file';
+        const blob = isFile ? new Blob([a.blob], { type: 'application/octet-stream' }) : a.blob;
+        locals.set(a.id, { url: URL.createObjectURL(blob), name: a.name || (isFile ? 'file' : 'image'), isFile });
+    }
+
+    /**
+     * Link text for a file: its name, escaping the characters that could end the link or turn part of it into code,
+     * emphasis, strikethrough or HTML. An underscore inside a word (my_file.pdf) is plain text in GFM, so it stays.
+     */
+    const markdownText = (name) => name.replace(/[\\`*[\]<~]|(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m) => m.replace(/[\\`*[\]<~_]/, '\\$&'));
+
     const attachments = {
         MAX_BYTES: 15 * 1024 * 1024,
-        /** Saves images locally (they upload on the next sync) and returns their Markdown. */
+        /**
+         * Saves images and other files locally (they upload on the next sync) and returns their Markdown:
+         * an image for PNG, JPEG, GIF, WebP, BMP and AVIF, and a download link (titled with its size) for anything else.
+         */
         async add(files) {
             const out = [];
             for (const file of files) {
-                if (!file.type || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
-                    SN.ui.toast(`"${file.name || 'File'}" isn't a supported image.`, { type: 'warning' });
+                const label = file.name || 'File';
+                if (!file.size) {
+                    SN.ui.toast(`"${label}" is empty.`, { type: 'warning' });
                     continue;
                 }
                 if (file.size > attachments.MAX_BYTES) {
-                    SN.ui.toast(`"${file.name || 'Image'}" is larger than 15 MB.`, { type: 'warning' });
+                    SN.ui.toast(`"${label}" is larger than 15 MB.`, { type: 'warning' });
                     continue;
                 }
                 const id = util.uuid();
-                const name = (file.name && file.name !== 'image.png' ? file.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`);
-                await db.put('attachments', { id, blob: file, type: file.type, name, size: file.size, createdAt: Date.now(), uploaded: false });
-                localUrls.set(id, URL.createObjectURL(file));
+                const image = util.isInlineImageType(file.type);
+                const name = image
+                    ? (file.name && file.name !== 'image.png' ? file.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`)
+                    : (file.name || 'file');
+                const record = {
+                    id, blob: file, type: file.type || 'application/octet-stream', kind: image ? 'image' : 'file',
+                    name, size: file.size, createdAt: Date.now(), uploaded: false,
+                };
+                await db.put('attachments', record);
+                addLocal(record);
                 pendingUploads.add(id);
-                const alt = name.replace(/\.[^.]+$/, '').replace(/[[\]]/g, '');
-                out.push({ id, name, markdown: `![${alt}](/attachments/${id})` });
+                const markdown = image
+                    ? `![${name.replace(/\.[^.]+$/, '').replace(/[[\]]/g, '')}](/attachments/${id})`
+                    : `[${markdownText(name)}](/attachments/${id} "${util.formatBytes(file.size)}")`;
+                out.push({ id, name, image, markdown });
             }
             if (out.length) syncer.request(500);
             return out;
         },
-        localUrl: (id) => localUrls.get(id) || null,
+        localUrl: (id) => (locals.has(id) ? locals.get(id).url : null),
+        /** { url, name, isFile } for an attachment stored on this device, or null. */
+        local: (id) => locals.get(id) || null,
         pendingCount: () => pendingUploads.size,
-        /** Loads images that haven't been uploaded yet (on start-up and after every sync). */
+        /** Loads attachments that haven't been uploaded yet (on start-up and after every sync). */
         async loadPending() {
             pendingUploads.clear();
             for (const a of await db.getAll('attachments')) {
-                if (a.blob && !localUrls.has(a.id)) localUrls.set(a.id, URL.createObjectURL(a.blob));
+                addLocal(a);
                 if (!a.uploaded && !a.failed) pendingUploads.add(a.id);
             }
         },
@@ -454,6 +492,8 @@
                 tags: Array.isArray(meta.tags) ? meta.tags.map(String).map(util.normalizeTag).filter(Boolean) : (typeof meta.tags === 'string' ? meta.tags.split(',').map(util.normalizeTag).filter(Boolean) : []),
                 pinned: meta.pinned === true,
                 archived: meta.archived === true,
+                // Only upcoming reminders: an old one would go off as soon as the note is imported.
+                remindAt: parseDate(meta.reminder) > Date.now() ? parseDate(meta.reminder) : null,
                 color: SN.ui.COLORS.some((c) => c.id && c.id === meta.color) ? meta.color : null,
                 icon: typeof meta.icon === 'string' ? meta.icon.slice(0, 40) : null,
                 createdAt: parseDate(meta.created),

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SyncedNotes.Data;
 using SyncedNotes.Infrastructure;
+using SyncedNotes.Reminders;
 
 namespace SyncedNotes.Sync;
 
@@ -13,7 +14,7 @@ public sealed class SyncValidationException(string message) : Exception(message)
 /// changes along with the revision they were based on, which lets the server merge field by field and
 /// detect real text conflicts (both sides edited the text), saving the losing side as a separate copy.
 /// </summary>
-public sealed class SyncService(AppDbContext db, TimeProvider time)
+public sealed class SyncService(AppDbContext db, TimeProvider time, ReminderSignal reminders)
 {
     public const int DefaultPullLimit = 500;
     public const int MaxPullLimit = 2000;
@@ -85,9 +86,21 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
         // 2. Notes.
         var noteIds = noteChanges.Select(n => n.Id).Distinct().ToList();
         var notes = await db.Notes.Where(n => noteIds.Contains(n.Id)).ToDictionaryAsync(n => n.Id, ct);
+        var remindersArmed = false;
         foreach (var change in noteChanges)
         {
-            results.Notes.Add(ApplyNote(userId, state, change, notes, liveBinderIds, now));
+            results.Notes.Add(ApplyNote(userId, state, change, notes, liveBinderIds, now, ref remindersArmed));
+        }
+
+        // Public links of permanently deleted notes go with them, so they stay dead even if another device's
+        // offline edits later bring the note back.
+        var tombstoned = noteChanges
+            .Where(c => c.Deleted && notes.TryGetValue(c.Id, out var n) && n.UserId == userId && n.IsDeleted)
+            .Select(c => c.Id)
+            .ToList();
+        if (tombstoned.Count > 0)
+        {
+            await db.NoteShares.Where(s => s.UserId == userId && tombstoned.Contains(s.NoteId)).ExecuteDeleteAsync(ct);
         }
 
         // 3. Notes left in a deleted binder become unfiled (on every device).
@@ -120,6 +133,10 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
         // 5. Return everything the client hasn't seen yet (including the effects of this push).
         var response = await PullCoreAsync(userId, request.Cursor, request.Limit, state, ct);
         await tx.CommitAsync(ct);
+        if (remindersArmed)
+        {
+            reminders.Wake();
+        }
         response.Results = results;
         return response;
     }
@@ -253,7 +270,13 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
     }
 
     private ChangeResult ApplyNote(
-        string userId, UserState state, NoteChange change, Dictionary<Guid, Note> notes, HashSet<Guid> liveBinderIds, long now)
+        string userId,
+        UserState state,
+        NoteChange change,
+        Dictionary<Guid, Note> notes,
+        HashSet<Guid> liveBinderIds,
+        long now,
+        ref bool remindersArmed)
     {
         var content = change.Content ?? "";
         if (content.Length > NoteLimits.MaxContentLength)
@@ -268,6 +291,7 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
         var icon = NoteRules.NormalizeIcon(change.Icon);
         var sortOrder = NoteRules.NormalizeSortOrder(change.SortOrder);
         var trashedAt = NoteRules.ClampOptionalTime(change.TrashedAt, now);
+        var remindAt = NoteRules.NormalizeReminder(change.RemindAt);
         Guid? binderId = change.BinderId is { } b && liveBinderIds.Contains(b) ? b : null;
 
         if (!notes.TryGetValue(change.Id, out var note))
@@ -289,12 +313,14 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
                 IsArchived = change.Archived,
                 TrashedAt = trashedAt,
                 SortOrder = sortOrder,
+                RemindAt = remindAt,
                 CreatedAt = NoteRules.ClampTime(change.CreatedAt, now),
                 UpdatedAt = NoteRules.ClampTime(change.UpdatedAt, now),
             };
             note.Rev = note.ContentRev = ++state.Seq;
             db.Notes.Add(note);
             notes[note.Id] = note;
+            remindersArmed |= remindAt is not null;
             return new ChangeResult(note.Id, ChangeStatus.Ok, note.Rev);
         }
 
@@ -320,8 +346,12 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
             note.IsArchived = change.Archived;
             note.TrashedAt = trashedAt;
             note.SortOrder = sortOrder;
+            note.RemindAt = remindAt;
+            // A reminder that came due before the note was deleted has already had its chance to fire.
+            note.ReminderSentAt = remindAt <= now ? now : null;
             note.UpdatedAt = NoteRules.ClampTime(change.UpdatedAt, now);
             note.Rev = note.ContentRev = ++state.Seq;
+            remindersArmed |= note.ReminderSentAt is null && remindAt is not null;
             return new ChangeResult(note.Id, ChangeStatus.Ok, note.Rev);
         }
 
@@ -345,6 +375,8 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
             note.Icon = null;
             note.BinderId = null;
             note.IsPinned = false;
+            note.RemindAt = null;
+            note.ReminderSentAt = null;
             note.UpdatedAt = now;
             note.Rev = ++state.Seq;
             return new ChangeResult(note.Id, ChangeStatus.Ok, note.Rev);
@@ -358,7 +390,8 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
             if (textChangedOnServer)
             {
                 // Both devices edited the text. Keep the server's version and save this device's version as a
-                // separate note so no writing is ever lost.
+                // separate note so no writing is ever lost. The copy has no reminder: the original keeps it, and
+                // two notes reminding about the same thing would notify twice.
                 var copy = new Note
                 {
                     Id = Guid.NewGuid(),
@@ -397,6 +430,13 @@ public sealed class SyncService(AppDbContext db, TimeProvider time)
         if (fields.Contains(SyncFields.Archived)) note.IsArchived = change.Archived;
         if (fields.Contains(SyncFields.TrashedAt)) note.TrashedAt = trashedAt;
         if (fields.Contains(SyncFields.SortOrder)) note.SortOrder = sortOrder;
+        if (fields.Contains(SyncFields.RemindAt) && note.RemindAt != remindAt)
+        {
+            // A new time arms the reminder again, even if an earlier one has already been sent.
+            note.RemindAt = remindAt;
+            note.ReminderSentAt = null;
+            remindersArmed |= remindAt is not null;
+        }
         note.Rev = revision;
 
         return new ChangeResult(note.Id, copyId is null ? ChangeStatus.Ok : ChangeStatus.Conflict, note.Rev, copyId);
