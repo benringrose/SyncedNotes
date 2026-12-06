@@ -207,6 +207,140 @@ async function backgroundSync() {
     }
 }
 
+// ------------------------------------------------------------------ Reminders (Web Push)
+const HOUR_MS = 60 * 60 * 1000;
+const NOTIFICATION_ICON = '/icons/icon-192.png';
+
+self.addEventListener('push', (event) => {
+    event.waitUntil(showPush(event.data));
+});
+
+async function showPush(message) {
+    let data = {};
+    try { data = message ? message.json() : {}; } catch { /* not JSON: show a generic notification */ }
+    let userId = null;
+    try { userId = await SN.db.getMeta('userId'); } catch { /* storage unavailable */ }
+    // Messages for another account that used this browser never show its notes.
+    const isPrivate = !!data.private || !data.userId || data.userId !== userId;
+
+    if (data.type === 'test') {
+        await self.registration.showNotification(data.title || 'SyncedNotes', {
+            body: data.body || 'Notifications are working.', icon: NOTIFICATION_ICON, badge: NOTIFICATION_ICON, tag: 'sn-test',
+        });
+        return;
+    }
+
+    const noteId = typeof data.noteId === 'string' ? data.noteId : null;
+    const remindAt = typeof data.remindAt === 'number' ? data.remindAt : Date.now();
+    const title = isPrivate ? 'Reminder' : (data.title || 'Untitled note');
+    const when = SN.util.formatReminder(remindAt);
+    const body = isPrivate
+        ? `You have a reminder (${when}). Open SyncedNotes to see it.`
+        : (data.body ? `${when} · ${data.body}` : when);
+    await self.registration.showNotification(title, {
+        body,
+        icon: NOTIFICATION_ICON,
+        badge: NOTIFICATION_ICON,
+        // One notification per note: a later reminder for the same note replaces it.
+        tag: noteId ? `sn-reminder-${noteId}` : 'sn-reminder',
+        renotify: true,
+        requireInteraction: true,
+        timestamp: remindAt,
+        data: { noteId: isPrivate && data.userId !== userId ? null : noteId, remindAt, userId: data.userId || null },
+        // Acting on a note from the notification would bypass the app lock, so private reminders only open the app.
+        actions: isPrivate || !noteId ? [] : [
+            { action: 'snooze', title: 'Snooze 1 hour' },
+            { action: 'done', title: 'Done' },
+        ],
+    });
+
+    // Bring this device up to date so the note is there when the notification is opened.
+    try { await backgroundSync(); } catch { /* retried by the app */ }
+}
+
+self.addEventListener('notificationclick', (event) => {
+    const notification = event.notification;
+    const data = notification.data || {};
+    notification.close();
+    if (event.action === 'snooze' && data.noteId) {
+        event.waitUntil(changeReminder(data.noteId, data.remindAt, Date.now() + HOUR_MS));
+    } else if (event.action === 'done' && data.noteId) {
+        event.waitUntil(changeReminder(data.noteId, data.remindAt, null));
+    } else {
+        event.waitUntil(openApp(data.noteId ? `/#/note/${encodeURIComponent(data.noteId)}` : '/'));
+    }
+});
+
+/** Focuses an open window (asking it to show the note) or opens a new one. */
+async function openApp(url) {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const target = windows.find((w) => new URL(w.url).origin === self.location.origin);
+    if (target) {
+        const match = /#\/note\/([^/?#]+)/.exec(url);
+        if (match) target.postMessage({ type: 'open-note', id: decodeURIComponent(match[1]) });
+        try { await target.focus(); } catch { /* focus needs a user gesture on some browsers */ }
+        return;
+    }
+    await self.clients.openWindow(url);
+}
+
+/**
+ * Snooze or Done from a notification: changes the reminder in the local store, the way the app does, and syncs.
+ * Nothing changes if the reminder was moved or cleared elsewhere since the notification was shown.
+ */
+async function changeReminder(noteId, shownRemindAt, remindAt) {
+    const current = async () => {
+        const note = await SN.db.get('notes', noteId);
+        return note && !note.deleted && note.remindAt === shownRemindAt ? note : null;
+    };
+    if (!await current()) {
+        // This device may not have the note, or the reminder, yet.
+        try { await SN.sync.run(); } catch { /* offline or locked */ }
+        if (!await current()) return;
+    }
+    let changed = false;
+    await SN.db.tx('notes', 'readwrite', (s) => {
+        const req = s.notes.get(noteId);
+        req.onsuccess = () => {
+            const rec = req.result;
+            if (!rec || rec.deleted || rec.remindAt !== shownRemindAt) return;
+            rec.remindAt = remindAt;
+            rec.dirty = Array.from(new Set([...(rec.dirty || []), 'remindAt']));
+            rec.lv = (rec.lv || 0) + 1;
+            s.notes.put(rec);
+            changed = true;
+        };
+    });
+    if (!changed) return;
+    try { new BroadcastChannel('syncednotes').postMessage({ type: 'changed' }); } catch { /* no open windows */ }
+    try {
+        await backgroundSync();
+    } catch {
+        // Offline: the browser syncs once a connection is back.
+        try { if (self.registration.sync) await self.registration.sync.register('sn-sync'); } catch { /* unsupported */ }
+    }
+}
+
+// The push service replaced or expired this browser's subscription: register the new one.
+self.addEventListener('pushsubscriptionchange', (event) => {
+    event.waitUntil((async () => {
+        const previousId = await SN.db.getMeta('pushSubscriptionId');
+        if (!previousId) return; // notifications weren't turned on for this account
+        let subscription = event.newSubscription;
+        if (!subscription) {
+            const key = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
+            if (!key) return;
+            subscription = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+        }
+        const name = (await SN.db.getMeta('pushDeviceName')) || 'Browser';
+        try {
+            const saved = await SN.sync.request('POST', '/api/push/subscriptions', { ...subscription.toJSON(), name });
+            await SN.db.setMeta('pushSubscriptionId', saved.id);
+            if (saved.id !== previousId) await SN.sync.request('DELETE', `/api/push/subscriptions/${previousId}`).catch(() => { });
+        } catch { /* the app registers it again when it next starts */ }
+    })());
+});
+
 // ------------------------------------------------------------------ Messages from the page
 self.addEventListener('message', (event) => {
     const data = event.data || {};

@@ -7,7 +7,7 @@
         theme: 'auto', viewMode: 'list', sort: 'updated', sortDir: 'desc', showSnippets: true,
         editorMode: 'split', font: 'sans', fontSize: 15, spellcheck: true, toolbar: true, syncScroll: true,
     };
-    const NOTE_FIELDS = ['binderId', 'title', 'content', 'color', 'icon', 'tags', 'pinned', 'archived', 'trashedAt', 'sortOrder'];
+    const NOTE_FIELDS = ['binderId', 'title', 'content', 'color', 'icon', 'tags', 'pinned', 'archived', 'trashedAt', 'sortOrder', 'remindAt'];
     const BINDER_FIELDS = ['name', 'color', 'icon', 'sortOrder'];
 
     const state = {
@@ -82,6 +82,8 @@
         if (!visible(n)) return false;
         if (view.type === 'trash') return !!n.trashedAt;
         if (n.trashedAt) return false;
+        // Reminders include archived notes: archiving a note with a reminder is a way to set it aside until then.
+        if (view.type === 'reminders') return !!n.remindAt;
         if (view.type === 'archive') return !!n.archived;
         if (n.archived) return false;
         switch (view.type) {
@@ -125,8 +127,10 @@
     function visibleNotes() {
         const parsed = parseSearch(state.search);
         const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && matchesSearch(n, parsed));
-        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt : comparator(state.prefs));
-        const splitPins = !['trash', 'archive', 'pinned'].includes(state.view.type);
+        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
+            : state.view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
+                : comparator(state.prefs));
+        const splitPins = !['trash', 'archive', 'pinned', 'reminders'].includes(state.view.type);
         return {
             pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
             others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
@@ -135,10 +139,12 @@
     }
 
     function counts() {
-        const c = { all: 0, pinned: 0, unfiled: 0, archive: 0, trash: 0, binders: {}, tags: {} };
+        const c = { all: 0, pinned: 0, unfiled: 0, archive: 0, trash: 0, reminders: 0, overdue: 0, binders: {}, tags: {} };
+        const now = Date.now();
         for (const n of state.notes.values()) {
             if (!visible(n)) continue;
             if (n.trashedAt) { c.trash++; continue; }
+            if (n.remindAt) { c.reminders++; if (n.remindAt <= now) c.overdue++; }
             if (n.archived) { c.archive++; continue; }
             c.all++;
             if (n.pinned) c.pinned++;
@@ -253,6 +259,7 @@
             archived: !!init.archived,
             trashedAt: null,
             sortOrder: typeof init.sortOrder === 'number' ? init.sortOrder : minSortOrder(state.notes) - 1,
+            remindAt: init.remindAt || null,
             createdAt: init.createdAt || now,
             updatedAt: init.updatedAt || now,
             rev: 0,
@@ -485,6 +492,8 @@
                 tags: Array.isArray(meta.tags) ? meta.tags.map(String).map(util.normalizeTag).filter(Boolean) : (typeof meta.tags === 'string' ? meta.tags.split(',').map(util.normalizeTag).filter(Boolean) : []),
                 pinned: meta.pinned === true,
                 archived: meta.archived === true,
+                // Only upcoming reminders: an old one would go off as soon as the note is imported.
+                remindAt: parseDate(meta.reminder) > Date.now() ? parseDate(meta.reminder) : null,
                 color: SN.ui.COLORS.some((c) => c.id && c.id === meta.color) ? meta.color : null,
                 icon: typeof meta.icon === 'string' ? meta.icon.slice(0, 40) : null,
                 createdAt: parseDate(meta.created),
