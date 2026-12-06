@@ -172,7 +172,7 @@ public static class Api
 
     public static ChangeResult For(this List<ChangeResult> results, Guid id) => Assert.Single(results, r => r.Id == id);
 
-    // ------------------------------------------------------------------------------------------- Images
+    // ------------------------------------------------------------------------------------------- Attachments
 
     /// <summary>A tiny valid 1×1 PNG.</summary>
     public static byte[] Png(int padding = 0)
@@ -192,6 +192,18 @@ public static class Api
         return content;
     }
 
+    /// <summary>The start of a PDF (the server never parses files other than images).</summary>
+    public static byte[] Pdf() => [.. "%PDF-1.7\n%\u00e2\u00e3\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"u8];
+
     public static async Task<HttpResponseMessage> UploadAsync(this HttpClient client, Guid id, byte[] data, string contentType = "image/png") =>
         await client.PutAsync($"/api/attachments/{id}", Bytes(data, contentType));
+
+    /// <summary>Uploads with a file name, as the app does (URL-encoded in X-File-Name).</summary>
+    public static async Task<HttpResponseMessage> UploadFileAsync(
+        this HttpClient client, Guid id, byte[] data, string fileName, string contentType = "application/octet-stream")
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/attachments/{id}") { Content = Bytes(data, contentType) };
+        request.Headers.Add("X-File-Name", Uri.EscapeDataString(fileName));
+        return await client.SendAsync(request);
+    }
 }

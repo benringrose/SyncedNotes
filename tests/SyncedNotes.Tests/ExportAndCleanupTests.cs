@@ -37,7 +37,7 @@ public sealed class ExportArchive(Dictionary<string, byte[]> entries)
     }
 }
 
-/// <summary>GET /api/export: Markdown files with YAML front matter, one folder per binder, plus images.</summary>
+/// <summary>GET /api/export: Markdown files with YAML front matter, one folder per binder, plus images and files.</summary>
 public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotesFactory>
 {
     public static async Task<ExportArchive> DownloadExportAsync(HttpClient client)
@@ -54,13 +54,16 @@ public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotes
         var client = factory.CreateClientFor(await factory.CreateUserAsync());
         var image = Guid.NewGuid();
         var unusedImage = Guid.NewGuid();
+        var file = Guid.NewGuid();
         var png = Png();
         await client.UploadAsync(image, png).AssertStatusAsync(HttpStatusCode.OK);
         await client.UploadAsync(unusedImage, Jpeg()).AssertStatusAsync(HttpStatusCode.OK);
+        await client.UploadFileAsync(file, Pdf(), "Minutes.PDF").AssertStatusAsync(HttpStatusCode.OK);
 
         var work = NewBinder("Work");
         var odd = NewBinder("Side/Projects: 2026");
-        var meeting = NewNote("Meeting notes", $"Agenda\n\n![chart](/attachments/{image})\n", binderId: work.Id, tags: ["team", "q4"]);
+        var meeting = NewNote("Meeting notes", $"Agenda\n\n![chart](/attachments/{image})\n[Minutes.PDF](/attachments/{file} \"1 KB\")\n",
+            binderId: work.Id, tags: ["team", "q4"]);
         meeting.Pinned = true;
         meeting.Color = "blue";
         meeting.Icon = "bi-people";
@@ -92,6 +95,7 @@ public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotes
             "notes/Unfiled/Untitled.md",
             "notes/Unfiled/Q- what-why-.md",
             $"attachments/{image}.png",
+            $"attachments/{file}.pdf",
             "README.txt",
         };
         Assert.Equal(expectedPaths, zip.Paths.ToHashSet());
@@ -101,7 +105,7 @@ public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotes
         var first = Assert.Single(meetings, m => m.Contains($"id: {meeting.Id}"));
         Assert.Single(meetings, m => m.Contains($"id: {meeting2.Id}"));
 
-        // YAML front matter, then the Markdown with image links made relative to the file.
+        // YAML front matter, then the Markdown with image and file links made relative to the file.
         var lines = first.Split('\n');
         Assert.Equal("---", lines[0]);
         Assert.Contains("title: \"Meeting notes\"", lines);
@@ -115,7 +119,7 @@ public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotes
         Assert.Contains($"created: {createdIso}", lines);
         Assert.Contains(lines, l => l.StartsWith("updated: "));
         Assert.DoesNotContain("archived: true", lines);
-        Assert.EndsWith($"---\n\nAgenda\n\n![chart](../../attachments/{image}.png)\n", first);
+        Assert.EndsWith($"---\n\nAgenda\n\n![chart](../../attachments/{image}.png)\n[Minutes.PDF](../../attachments/{file}.pdf \"1 KB\")\n", first);
 
         var old = zip.Text("notes/Archive/Side-Projects- 2026/Old plan.md");
         Assert.Contains("archived: true\n", old);
@@ -128,9 +132,10 @@ public class ExportTests(SyncedNotesFactory factory) : IClassFixture<SyncedNotes
         Assert.DoesNotContain("tags:", noTitle);
 
         Assert.Equal(png, zip.Bytes($"attachments/{image}.png"));
+        Assert.Equal(Pdf(), zip.Bytes($"attachments/{file}.pdf"));
         var readme = zip.Text("README.txt");
         Assert.Contains("6 notes", readme);
-        Assert.Contains("1 images", readme);
+        Assert.Contains("2 attachments (images and other files)", readme);
     }
 
     [Fact]
@@ -234,7 +239,7 @@ public class CleanupTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
     }
 
     [Fact]
-    public async Task Unused_images_older_than_two_days_are_removed()
+    public async Task Unused_images_and_files_older_than_two_days_are_removed()
     {
         var uploadedAt = DateTimeOffset.UtcNow;
         var cleanupAt = uploadedAt + TimeSpan.FromDays(3);
@@ -251,8 +256,12 @@ public class CleanupTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
         {
             await alice.UploadAsync(id, Png()).AssertStatusAsync(HttpStatusCode.OK);
         }
+        var fileUsedByLive = Guid.NewGuid();
+        var unusedFile = Guid.NewGuid();
+        await alice.UploadFileAsync(fileUsedByLive, Pdf(), "kept.pdf").AssertStatusAsync(HttpStatusCode.OK);
+        await alice.UploadFileAsync(unusedFile, Pdf(), "unused.pdf").AssertStatusAsync(HttpStatusCode.OK);
 
-        var live = NewNote("live", $"![](/attachments/{usedByLive})");
+        var live = NewNote("live", $"![](/attachments/{usedByLive})\n\n[kept.pdf](/attachments/{fileUsedByLive})");
         var archived = NewNote("archived", $"<img src=\"/attachments/{usedByArchived.ToString().ToUpperInvariant()}\">");
         archived.Archived = true;
         var trashed = NewNote("trashed", $"![](/attachments/{usedByTrashed})");
@@ -265,15 +274,15 @@ public class CleanupTests(SyncedNotesFactory factory) : IClassFixture<SyncedNote
 
         // Images uploaded less than two days ago are never removed (the note may not have synced yet).
         await RunCleanupAsync(uploadedAt + TimeSpan.FromDays(1));
-        Guid[] all = [usedByLive, usedByArchived, usedByTrashed, usedOnlyByExpired, unused, linkedByBob];
-        Assert.Equal(6, await factory.WithDbAsync(db => db.Attachments.CountAsync(a => all.Contains(a.Id))));
+        Guid[] all = [usedByLive, usedByArchived, usedByTrashed, usedOnlyByExpired, unused, linkedByBob, fileUsedByLive, unusedFile];
+        Assert.Equal(8, await factory.WithDbAsync(db => db.Attachments.CountAsync(a => all.Contains(a.Id))));
 
         await RunCleanupAsync(cleanupAt);
 
         var remaining = await factory.WithDbAsync(db => db.Attachments.AsNoTracking()
             .Where(a => all.Contains(a.Id))
             .Select(a => a.Id).ToListAsync());
-        Assert.Equal(new HashSet<Guid> { usedByLive, usedByArchived, usedByTrashed }, remaining.ToHashSet());
+        Assert.Equal(new HashSet<Guid> { usedByLive, usedByArchived, usedByTrashed, fileUsedByLive }, remaining.ToHashSet());
         await alice.GetAsync($"/attachments/{usedByLive}").AssertStatusAsync(HttpStatusCode.OK);
         await alice.GetAsync($"/attachments/{unused}").AssertStatusAsync(HttpStatusCode.NotFound);
         Assert.Null(await alice.FindNoteAsync(expired.Id)); // its note was purged in the same run
