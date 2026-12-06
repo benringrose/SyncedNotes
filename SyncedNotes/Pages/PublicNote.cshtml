@@ -1,0 +1,94 @@
+@page "/s/{token}"
+@model PublicNoteModel
+@{
+    Layout = null;
+    var note = Model.Note;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    @if (note is not null)
+    {
+        <meta name="description" content="@Model.Description" />
+        <meta property="og:type" content="article" />
+        <meta property="og:site_name" content="SyncedNotes" />
+        <meta property="og:title" content="@Model.Title" />
+        <meta property="og:description" content="@Model.Description" />
+    }
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <script src="~/js/theme-init.js" asp-append-version="true"></script>
+    <link rel="stylesheet" href="~/lib/bootstrap/bootstrap.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/lib/bootstrap-icons/bootstrap-icons.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/markdown.css" asp-append-version="true" />
+    <title>@(note is null ? "Link not available" : Model.Title) · SyncedNotes</title>
+</head>
+<body class="public-body">
+    <header class="public-header">
+        <span class="public-brand"><img src="/icons/icon.svg" width="24" height="24" alt="" /><span>SyncedNotes</span></span>
+        @if (note is not null)
+        {
+            <span class="public-badge" title="You can read this note but not change it"><i class="bi bi-eye"></i> Read-only</span>
+        }
+        <button type="button" class="btn btn-icon ms-auto" id="btnPublicTheme" title="Switch theme" aria-label="Switch theme" hidden><i class="bi bi-circle-half"></i></button>
+    </header>
+
+    <main class="public-main">
+        @if (note is not null)
+        {
+            <article class="public-note @(note.Color is null ? "" : $"has-color c-{note.Color}")" id="publicNote" data-token="@Model.Token" aria-labelledby="publicTitle">
+                <header class="public-note-header">
+                    <h1 class="public-title" id="publicTitle">
+                        @if (note.Icon is { } icon)
+                        {
+                            if (icon.StartsWith("bi-", StringComparison.Ordinal))
+                            {
+                                <i class="public-icon bi @icon" aria-hidden="true"></i>
+                            }
+                            else
+                            {
+                                <span class="public-icon emoji" aria-hidden="true">@icon</span>
+                            }
+                        }
+                        <span>@Model.Title</span>
+                    </h1>
+                    <p class="public-meta">Last edited <time id="publicUpdated" datetime="@Model.UpdatedIso">@Model.UpdatedText</time></p>
+                </header>
+                @* The Markdown as plain text: readable without script, and rendered by js/public/note.js. The new line after the
+                   tag is dropped by the HTML parser, so a note that starts with a blank line keeps it. *@
+                <pre class="public-source" id="noteSource">
+@note.Content</pre>
+                <div class="markdown-body public-markdown" id="noteBody" hidden></div>
+            </article>
+        }
+        else
+        {
+            <div class="public-missing">
+                <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                <h1>This link isn't available</h1>
+                <p>It may have expired, or the person who shared it may have turned it off.</p>
+            </div>
+        }
+    </main>
+
+    <footer class="public-footer">Shared read-only from SyncedNotes</footer>
+
+    <script src="~/lib/jquery/jquery.min.js" asp-append-version="true"></script>
+    @if (note is not null)
+    {
+        <script src="~/lib/marked/marked.umd.min.js" asp-append-version="true"></script>
+        <script src="~/lib/dompurify/purify.min.js" asp-append-version="true"></script>
+        <script src="~/lib/highlight/highlight.bundle.min.js" asp-append-version="true"></script>
+        <script src="~/js/core/util.js" asp-append-version="true"></script>
+        <script src="~/js/app/markdown.js" asp-append-version="true"></script>
+    }
+    <script src="~/js/public/note.js" asp-append-version="true"></script>
+</body>
+</html>

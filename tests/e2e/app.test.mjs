@@ -7,7 +7,7 @@
 // BASE_URL overrides the server address (default http://localhost:5177).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +19,17 @@ const userName = `e2e-${Date.now()}`;
 let browser, context, page;
 const pageErrors = [];
 
-const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+const shot = async (name) => {
+  if (!SHOTS) return;
+  // Let fades and slides (modals, toasts) finish so the picture shows the settled screen.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations()
+      .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+      .map((a) => a.finished.catch(() => {}))),
+    new Promise((resolve) => setTimeout(resolve, 2000))
+  ]));
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
 const noteTitles = () => page.$$eval('#noteList [data-id]', (els) => els.map((e) => e.querySelector('.ni-title, .nc-title').textContent));
 const storeNotes = () => page.evaluate(() => Array.from(SN.store.state.notes.values()).filter((n) => !n.deleted));
 const serverNotes = () => page.evaluate(async () => (await (await fetch('/api/sync?since=0', { headers: { 'X-SyncedNotes': '1' } })).json()).notes);
@@ -49,7 +59,8 @@ async function dragTo(source, target, opts = {}) {
 }
 
 before(async () => {
-  browser = await chromium.launch();
+  // The full Chromium in new headless mode: the default headless shell has no notifications (used by reminders).
+  browser = await chromium.launch({ channel: 'chromium' });
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   page = await context.newPage();
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -150,6 +161,137 @@ test('finds and replaces in the editor with Ctrl+F and Ctrl+H', async () => {
   await page.keyboard.press('Control+KeyZ');
   await page.keyboard.press('Control+KeyZ');
   assert.equal(await content(), before);
+});
+
+test('typewriter scrolling keeps the line being written centred, and the footer shows the reading time', async () => {
+  // Short lines that don't wrap, so the caret's line is the number of line breaks before it.
+  await newNote('Travel journal');
+  const text = Array.from({ length: 60 }, (_, i) => `Day ${i + 1} of the long walk north`).join('\n');
+  await page.evaluate((t) => { const ta = document.getElementById('noteContent'); ta.value = t; ta.dispatchEvent(new Event('input')); }, text);
+  const caret = () => page.evaluate(() => {
+    const ta = document.getElementById('noteContent');
+    const cs = getComputedStyle(ta);
+    const line = ta.value.slice(0, ta.selectionEnd).split('\n').length - 1;
+    const centre = parseFloat(cs.paddingTop) + (line + 0.5) * parseFloat(cs.lineHeight);
+    return { fromMiddle: centre - ta.scrollTop - ta.clientHeight / 2, scrollTop: ta.scrollTop };
+  });
+  const assertCentred = async (when) => {
+    await page.waitForTimeout(400); // longer jumps glide
+    const { fromMiddle } = await caret();
+    assert.ok(Math.abs(fromMiddle) <= 1, `${when}: the caret's line is ${fromMiddle}px from the middle`);
+  };
+  const isActive = () => page.evaluate(() => SN.typewriter.isActive());
+
+  await page.keyboard.press('Control+End');
+  assert.equal(await isActive(), false, 'off outside focus mode by default');
+  await page.keyboard.press('Control+Shift+Backslash');
+  assert.equal(await isActive(), true, 'on in focus mode');
+  await page.keyboard.type(', then home');
+  await assertCentred('typing at the end');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowUp');
+  await assertCentred('moving up with the arrow keys');
+  await page.keyboard.press('Enter');
+  await assertCentred('starting a new line');
+  await shot('typewriter-focus');
+
+  // Clicking a line doesn't scroll (the text stays under the pointer); typing then brings it to the middle.
+  const { scrollTop } = await caret();
+  const box = await page.locator('#noteContent').boundingBox();
+  await page.mouse.click(box.x + 40, box.y + box.height - 40);
+  assert.equal((await caret()).scrollTop, scrollTop);
+  await page.keyboard.type('!');
+  await assertCentred('typing after a click');
+
+  // The footer and Note info show how long the note takes to read (about 422 words at 238 a minute).
+  const footer = page.locator('#wordCount');
+  assert.match(await footer.textContent(), /^42\d words · [\d,]+ characters · 2 min read$/);
+  assert.match(await footer.locator('.reading-time').getAttribute('title'), /at 238 words a minute/);
+  await page.evaluate(() => SN.commands.run('note.info'));
+  await page.waitForSelector('#infoModal.show');
+  assert.match(await page.textContent('#infoBody'), /Reading time\s*2 min/);
+  await page.click('#infoModal .btn-close');
+  await page.waitForSelector('#infoModal', { state: 'hidden' });
+
+  // Leaving focus mode turns it off; the palette command turns it on everywhere, or off again.
+  await page.keyboard.press('Control+Shift+Backslash');
+  assert.equal(await isActive(), false);
+  await page.evaluate(() => SN.commands.run('typewriter.toggle'));
+  await page.waitForFunction(() => SN.typewriter.isActive());
+  assert.equal(await page.evaluate(() => SN.store.state.prefs.typewriter), 'always');
+  await page.evaluate(() => SN.commands.run('typewriter.toggle'));
+  await page.waitForFunction(() => !SN.typewriter.isActive());
+  assert.equal(await page.evaluate(() => SN.store.state.prefs.typewriter), 'off');
+  await page.evaluate(() => SN.store.setPrefs({ typewriter: 'focus' }));
+});
+
+test('inserts tables, code, checklists and dates with slash commands', async () => {
+  const content = () => page.inputValue('#noteContent');
+  const menuOpen = () => page.isVisible('#slashMenu');
+  const commands = () => page.$$eval('#slashList .si-key', (els) => els.map((e) => e.textContent));
+  const selected = () => page.$eval('#noteContent', (t) => t.value.slice(t.selectionStart, t.selectionEnd));
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await newNote('Slash commands');
+
+  // "/" at the start of a line opens the menu, typing filters it and Enter inserts.
+  await page.keyboard.type('/');
+  assert.equal(await menuOpen(), true);
+  assert.deepEqual((await commands()).slice(0, 3), ['/h1', '/h2', '/h3']);
+  await shot('slash-menu');
+  await page.keyboard.type('tab');
+  assert.equal((await commands())[0], '/table');
+  await page.keyboard.press('Enter');
+  assert.equal(await menuOpen(), false);
+  assert.equal(await content(), '| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |');
+  assert.equal(await selected(), 'Column 1');
+
+  // A line command converts the line it's typed on.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n\nShip it /todo');
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith('\n\n- [ ] Ship it'));
+
+  // On an empty list item, a code block replaces the item (after a blank line). No menu inside code.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/sql');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('select 1; -- a /b');
+  assert.equal(await menuOpen(), false);
+  assert.ok((await content()).endsWith('\n\n- [ ] Ship it\n\n```sql\nselect 1; -- a /b\n```'));
+
+  // A date goes where the command was typed, and undo brings back the typed command.
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('\n\nReleased /date');
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith(`\n\nReleased ${today}`));
+  await page.keyboard.press('Control+KeyZ');
+  assert.ok((await content()).endsWith('\n\nReleased /date'));
+  await page.keyboard.press('Control+KeyY');
+  assert.ok((await content()).endsWith(`\n\nReleased ${today}`));
+
+  // Esc dismisses the menu and stays in the editor; "and/or" and URLs never open it.
+  await page.keyboard.type(' /ta');
+  assert.equal(await menuOpen(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await menuOpen(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'noteContent');
+  await page.keyboard.type('ble and/or https://example.com');
+  assert.equal(await menuOpen(), false);
+
+  // A lone "/" then Enter is just text; clicking an item inserts it.
+  await page.keyboard.type(' /');
+  assert.equal(await menuOpen(), true);
+  await page.keyboard.press('Enter');
+  assert.ok((await content()).endsWith(`Released ${today} /table and/or https://example.com /\n`));
+  await page.keyboard.type('/div');
+  await page.click('#slashList .slash-item >> nth=0');
+  assert.ok((await content()).endsWith('https://example.com /\n\n---\n'));
+
+  // It can be turned off in Settings.
+  await page.evaluate(() => SN.store.setPrefs({ slashCommands: false }));
+  await page.keyboard.type('/');
+  assert.equal(await menuOpen(), false);
+  await page.keyboard.press('Backspace');
+  await page.evaluate(() => SN.store.setPrefs({ slashCommands: true }));
 });
 
 test('pins, archives and undoes note actions', async () => {
@@ -254,6 +396,181 @@ test('pastes images as attachments that upload and render', async () => {
   assert.equal(await page.locator('#notePreview img').count(), 1);
 });
 
+test('shares a note through a read-only link that can expire and be turned off', async () => {
+  // The image note from the previous test is open: give it more to render.
+  const md = await page.inputValue('#noteContent');
+  await page.fill('#noteContent', `${md}\n\n## Shared plan\n\n- [ ] Book flights\n\nSee [[Release checklist]]\n\n\`\`\`csharp\nvar ok = true;\n\`\`\`\n`);
+  await page.waitForTimeout(600);
+
+  await page.click('#btnShare');
+  await page.waitForSelector('#shareModal.show');
+  await page.selectOption('#shareExpiry', '24');
+  await page.click('#shareCreate');
+  const link = page.locator('#shareLinks [data-share-url]');
+  await link.waitFor();
+  const url = await link.inputValue();
+  assert.match(url, new RegExp(`^${BASE}/s/[A-Za-z0-9_-]{32}$`));
+  assert.match(await page.textContent('#shareLinks .share-link-meta'), /Active\s+Expires/);
+  await shot('share-dialog');
+  await page.click('#shareModal [data-bs-dismiss="modal"].btn-outline-secondary');
+  await page.waitForSelector('#shareModal', { state: 'hidden' });
+  assert.equal(await page.locator('#btnShare.active .bi-globe2').count(), 1, 'editor shows the note is shared');
+  const noteId = await page.evaluate(() => SN.editor.currentId());
+  assert.equal(await page.locator(`#noteList [data-id="${noteId}"] .shared-icon`).count(), 1, 'list shows the note is shared');
+
+  // A visitor who isn't signed in sees the rendered note and its image, and nothing else.
+  const visitor = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const vp = await visitor.newPage();
+  const visitorErrors = [];
+  const imagePaths = [];
+  vp.on('pageerror', (e) => visitorErrors.push(e.message));
+  vp.on('request', (r) => { if (r.url().includes('/attachments/')) imagePaths.push(new URL(r.url()).pathname); });
+  assert.equal((await vp.goto(url)).status(), 200);
+  await vp.waitForSelector('#noteBody:not([hidden])');
+  assert.equal((await vp.textContent('#publicTitle')).trim(), 'Diagram');
+  assert.equal(await vp.textContent('#noteBody h2'), 'Shared plan');
+  assert.equal(await vp.locator('#noteBody input[data-task]:disabled').count(), 1, 'tasks can\'t be ticked');
+  assert.equal(await vp.locator('#noteBody a[data-wikilink]').count(), 0, 'no links into the owner\'s notes');
+  assert.equal(await vp.textContent('#noteBody .wikilink'), 'Release checklist');
+  assert.ok(await vp.locator('#noteBody code.language-csharp .hljs-keyword').count() > 0);
+  await vp.waitForFunction(() => { const img = document.querySelector('#noteBody img'); return img && img.complete && img.naturalWidth > 0; });
+  assert.ok(imagePaths.length > 0 && imagePaths.every((p) => p.startsWith('/s/')), 'images load through the link');
+  assert.equal(await vp.isHidden('#noteSource'), true);
+  if (SHOTS) await vp.screenshot({ path: `${SHOTS}/public-note.png`, fullPage: true });
+
+  // The owner sees the visit, changes the expiry, finds the link in Settings and turns it off.
+  await page.click('#btnShare');
+  await page.waitForFunction(() => /Opened 1 time/.test((document.querySelector('#shareLinks .share-link-meta') || {}).textContent || ''));
+  await page.selectOption('#shareLinks [data-share-expiry]', 'never');
+  await page.waitForFunction(() => /Never expires/.test(document.querySelector('#shareLinks .share-link-meta').textContent));
+  await page.click('#shareModal [data-cmd="settings.sharing"]');
+  await page.waitForSelector('#set-sharing.active #shareList [data-share]');
+  assert.match(await page.textContent('#shareList'), /Diagram[\s\S]*Never expires/);
+  await page.click('#shareList [data-revoke-share]');
+  await page.waitForSelector('#confirmModal.show');
+  await page.click('#confirmOk');
+  await page.waitForFunction(() => !document.querySelector('#shareList [data-share]'));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settingsModal', { state: 'hidden' });
+  assert.equal(await page.locator('#btnShare.active').count(), 0);
+
+  const gone = await vp.goto(url);
+  assert.equal(gone.status(), 404);
+  assert.match(await vp.textContent('h1'), /This link isn.t available/);
+  assert.deepEqual(visitorErrors, []);
+  await visitor.close();
+});
+
+test('attaches PDFs and other files as download links', async () => {
+  await newNote('Contract');
+  const pdf = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#mdToolbar [data-md="attach"]')]);
+  await chooser.setFiles({ name: 'Signed contract.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.waitForFunction(() => /\/attachments\//.test(document.getElementById('noteContent').value));
+  const md = await page.inputValue('#noteContent');
+  assert.match(md, /^\[Signed contract\.pdf\]\(\/attachments\/[0-9a-f-]{36} "\d+ B"\)\n$/);
+  const url = md.match(/\/attachments\/[0-9a-f-]{36}/)[0];
+
+  // Before it's uploaded, the preview's chip downloads the copy saved on this device.
+  const chip = page.locator('#notePreview a.attachment-link');
+  await chip.waitFor();
+  assert.equal(await chip.getAttribute('download'), 'Signed contract.pdf');
+  assert.match(await chip.getAttribute('href'), /^blob:/);
+  assert.equal(await chip.locator('.bi-file-earmark-pdf').count(), 1);
+  assert.equal(await chip.locator('.attachment-size').textContent(), `${pdf.length} B`);
+  const [local] = await Promise.all([page.waitForEvent('download'), chip.click()]);
+  assert.equal(local.suggestedFilename(), 'Signed contract.pdf');
+
+  // Files dropped onto the editor are attached too (a .docx here), without the import overlay.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['PK\u0003\u0004 not really a document'], 'Notes_v2.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    const target = document.getElementById('notePreview');
+    for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => /\[Notes_v2\.docx\]/.test(document.getElementById('noteContent').value));
+  assert.equal(await page.locator('#appDropOverlay').isHidden(), true);
+  await chip.nth(1).waitFor();
+  assert.equal(await page.locator('#notePreview .bi-file-earmark-word').count(), 1);
+
+  // Once synced, the server only ever offers it as a download.
+  await waitForSynced();
+  const res = await page.evaluate(async (u) => {
+    const r = await fetch(u, { cache: 'no-store' });
+    return [r.status, r.headers.get('content-type'), r.headers.get('content-disposition')];
+  }, url);
+  assert.equal(res[0], 200);
+  assert.ok(/^attachment;/.test(res[2]), res[2]);
+  assert.ok(res[2].includes("filename*=UTF-8''Signed%20contract.pdf"), res[2]);
+
+  // Another window has no local copy: the link points at the server and keeps the file's name.
+  const other = await context.newPage();
+  await other.goto(`${BASE}/#/note/${await page.evaluate(() => SN.editor.currentId())}`);
+  const remoteChip = other.locator('#notePreview a.attachment-link').first();
+  await remoteChip.waitFor();
+  assert.equal(await remoteChip.getAttribute('href'), url);
+  assert.equal(await remoteChip.getAttribute('download'), '');
+  const [remote] = await Promise.all([other.waitForEvent('download'), remoteChip.click()]);
+  assert.equal(remote.suggestedFilename(), 'Signed contract.pdf');
+  assert.deepEqual(await fs.readFile(await remote.path()), pdf);
+  await other.close();
+});
+
+test('narrows searches with phrases, binder:, is:pinned, has:image and dates', async () => {
+  const search = async (q) => { await page.fill('#searchInput', q); await page.waitForTimeout(350); return noteTitles(); };
+  const listed = (notes) => notes.filter((n) => !n.archived && !n.trashedAt).map((n) => n.title).sort();
+
+  assert.deepEqual(await search('has:image'), ['Diagram']);
+  assert.deepEqual(await search('binder:sport'), ['Gym plan']);
+  assert.deepEqual(await search('BINDER:Sport #health "leg day"'), ['Gym plan']);
+  assert.deepEqual(await search('"day leg"'), []);
+  assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), []);
+  await search('"leg day"');
+  assert.deepEqual(await page.$$eval('#noteList mark', (m) => m.map((x) => x.textContent)), ['Leg day'], 'the phrase is highlighted as one match');
+
+  await page.evaluate(() => SN.store.updateNote(Array.from(SN.store.state.notes.values()).find((n) => n.title === 'Diagram').id, { pinned: true }));
+  const pinned = listed((await storeNotes()).filter((n) => n.pinned));
+  assert.ok(pinned.includes('Diagram') && pinned.includes('Welcome to SyncedNotes'));
+  assert.deepEqual((await search('is:pinned')).sort(), pinned);
+  assert.deepEqual(await search('is:pinned has:image'), ['Diagram']);
+
+  // Every note here was created today.
+  const all = listed(await storeNotes());
+  assert.deepEqual((await search('created:today')).sort(), all);
+  assert.deepEqual((await search(`updated:>=${new Date().getFullYear()} updated:1h`)).sort(), all);
+  assert.deepEqual(await search('created:<2000-01-01'), []);
+  assert.deepEqual(await search('updated:yesterday'), []);
+
+  // Filters that can't be read match nothing and say why.
+  await search('binder:garden');
+  assert.match(await page.textContent('#listEmpty'), /There's no binder called “garden”/);
+  await search('created:2026-02-30');
+  assert.match(await page.textContent('#listEmpty'), /Can't read the date in “created:2026-02-30”/);
+
+  // The filter menu adds operators to the search and puts the caret where you type next.
+  await search('gym');
+  await page.click('#btnSearchFilters');
+  await page.waitForSelector('#searchFilterMenu.show');
+  await shot('search-filters');
+  await page.click('#searchFilterMenu .dropdown-item:has-text("exact phrase")');
+  await page.keyboard.type('leg');
+  assert.equal(await page.inputValue('#searchInput'), 'gym "leg"');
+  await page.click('#btnSearchFilters');
+  await page.click('#searchFilterMenu [data-search-insert="has:image"]');
+  assert.equal(await page.inputValue('#searchInput'), 'gym "leg" has:image');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchInput');
+  await page.waitForTimeout(350);
+  assert.deepEqual(await noteTitles(), []);
+
+  // Search links use the same language.
+  await page.goto(`${BASE}/?q=${encodeURIComponent('binder:"sport" gym')}`);
+  await page.waitForSelector('#app:not([hidden])');
+  assert.equal(await page.inputValue('#searchInput'), 'binder:"sport" gym');
+  assert.deepEqual(await noteTitles(), ['Gym plan']);
+  await page.fill('#searchInput', '');
+  await page.keyboard.press('Escape');
+});
+
 test('app lock is enforced by the server and unlocks with PIN or passkey', async () => {
   await page.evaluate(() => SN.ui.api('PUT', '/api/account/app-lock', { enabled: true, timeoutMinutes: 5, lockOnLaunch: false }));
   await page.evaluate(() => SN.ui.api('PUT', '/api/account/app-lock/pin', { pin: '482915' }));
@@ -293,14 +610,16 @@ test('works offline after a reload and syncs when back online', async () => {
 });
 
 test('exports a note and a binder as HTML and PDF with code highlighting', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sn-export-'));
+  const dir = await fs.mkdtemp(join(tmpdir(), 'sn-export-'));
   const ids = await page.evaluate(async () => {
     const diagram = Array.from(SN.store.state.notes.values()).find((n) => !n.deleted && n.title === 'Diagram');
     const image = diagram.content.match(/\/attachments\/[0-9a-f-]{36}/)[0];
+    const contract = Array.from(SN.store.state.notes.values()).find((n) => !n.deleted && n.title === 'Contract');
+    const file = contract.content.match(/\[Signed contract\.pdf\]\([^)]+\)/)[0];
     const binder = await SN.store.createBinder({ name: 'Runbooks', icon: '📘' });
     const deploy = await SN.store.createNote({
       title: 'Deploy', binderId: binder.id, tags: ['ops'],
-      content: `Read [[Rollback]] first.\n\n\`\`\`csharp\npublic async Task DeployAsync() => await RunAsync();\n\`\`\`\n\n- [x] Build\n\n![diagram](${image})`,
+      content: `Read [[Rollback]] first.\n\n\`\`\`csharp\npublic async Task DeployAsync() => await RunAsync();\n\`\`\`\n\n- [x] Build\n\n![diagram](${image})\n\n${file}`,
     });
     const rollback = await SN.store.createNote({ title: 'Rollback', binderId: binder.id, content: '```sql\nSELECT Id FROM Notes;\n```' });
     return { binder: binder.id, deploy: deploy.id, rollback: rollback.id };
@@ -316,7 +635,7 @@ test('exports a note and a binder as HTML and PDF with code highlighting', async
   assert.equal(noteDownload.suggestedFilename(), 'Deploy.html');
   const notePath = join(dir, 'Deploy.html');
   await noteDownload.saveAs(notePath);
-  const noteHtml = await readFile(notePath, 'utf8');
+  const noteHtml = await fs.readFile(notePath, 'utf8');
   assert.match(noteHtml, /<title>Deploy<\/title>/);
   assert.match(noteHtml, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
   assert.doesNotMatch(noteHtml, /<script|code-copy|data-wikilink|data-task/i);
@@ -324,6 +643,8 @@ test('exports a note and a binder as HTML and PDF with code highlighting', async
   assert.match(noteHtml, /<img src="data:image\/png;base64,/, 'images are embedded');
   assert.match(noteHtml, /<input type="checkbox" checked=""[^>]* disabled="">/);
   assert.match(noteHtml, /<span class="wikilink missing">Rollback<\/span>/, 'a wiki link to a note outside the export is plain text');
+  const fileLink = /<a href="([^"]+)" title="\d+ B">Signed contract\.pdf<\/a>/.exec(noteHtml);
+  assert.ok(fileLink && new RegExp(`^${BASE}/attachments/[0-9a-f-]{36}$`).test(fileLink[1]), 'attached files link to the server');
 
   // The file renders on its own under its CSP, following the reader's light or dark setting.
   const viewer = await context.newPage();
@@ -344,7 +665,7 @@ test('exports a note and a binder as HTML and PDF with code highlighting', async
   await page.click('.ctx-menu .dropdown-item:has-text("Export binder")');
   const [binderDownload] = await Promise.all([page.waitForEvent('download'), page.click('.ctx-menu .dropdown-item:has-text("HTML")')]);
   assert.equal(binderDownload.suggestedFilename(), 'Runbooks.html');
-  const binderHtml = await readFile(await binderDownload.path(), 'utf8');
+  const binderHtml = await fs.readFile(await binderDownload.path(), 'utf8');
   assert.deepEqual([...binderHtml.matchAll(/<li><a href="#note-[^"]+">([^<]+)<\/a>/g)].map((m) => m[1]), listOrder);
   assert.deepEqual([...binderHtml.matchAll(/<h2 class="sn-note-title">([^<]+)<\/h2>/g)].map((m) => m[1]), listOrder);
   assert.match(binderHtml, new RegExp(`<a href="#note-${ids.rollback}" class="wikilink">Rollback</a>`));
@@ -382,7 +703,167 @@ test('exports a note and a binder as HTML and PDF with code highlighting', async
   assert.deepEqual(await page.$$eval('#snPrintRoot .sn-note-title', (els) => els.map((e) => e.textContent)), ['Rollback']);
   await page.keyboard.press('Shift');
   await page.evaluate((t) => { window.print = window.__print; SN.app.setTheme(t); }, theme);
-  await rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+// ------------------------------------------------------------------ Reminders
+const pad = (n) => String(n).padStart(2, '0');
+const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const noteByTitle = async (title) => (await storeNotes()).find((n) => n.title === title);
+
+async function serviceWorker() {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  return context.serviceWorkers().find((w) => w.url().startsWith(BASE)) || context.waitForEvent('serviceworker');
+}
+
+/** Delivers a push message straight to the service worker, as the browser does when its push service forwards one. */
+async function deliverPush(sw, payload) {
+  await sw.evaluate(async () => (await self.registration.getNotifications()).forEach((n) => n.close()));
+  const cdp = await context.newCDPSession(page);
+  const registrationId = new Promise((resolve) => {
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+      const r = registrations.find((x) => x.scopeURL.startsWith(BASE) && !x.isDeleted);
+      if (r) resolve(r.registrationId);
+    });
+  });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(BASE).origin, registrationId: await registrationId, data: JSON.stringify(payload) });
+  await cdp.detach();
+}
+
+async function notificationFor(sw, tag) {
+  for (let i = 0; i < 100; i++) {
+    const found = await sw.evaluate(async (t) => (await self.registration.getNotifications({ tag: t }))
+      .map((n) => ({ title: n.title, body: n.body, actions: n.actions.map((a) => a.action), data: n.data, requireInteraction: n.requireInteraction })), tag);
+    if (found.length) return found[found.length - 1];
+    await page.waitForTimeout(50);
+  }
+  assert.fail(`No notification with tag ${tag} was shown.`);
+}
+
+test('sets a reminder on a note and lists it under Reminders', async () => {
+  await page.click('#navViews [data-view="all"]');
+  await newNote('Call the bank', 'Ask about the **mortgage** rate');
+  await page.click('#btnReminder');
+  await page.waitForSelector('#reminderModal.show');
+  assert.equal(await page.locator('#reminderPresets .reminder-preset').count() >= 3, true);
+  await shot('reminder-dialog');
+
+  // A time in the past is refused.
+  const yesterday = new Date(Date.now() - 86400e3);
+  await page.fill('#reminderDate', localDate(yesterday));
+  await page.fill('#reminderTime', '09:00');
+  await page.click('#reminderSave');
+  assert.equal(await page.textContent('#reminderError'), 'Choose a time in the future.');
+
+  const tomorrow = new Date(Date.now() + 86400e3);
+  await page.fill('#reminderDate', localDate(tomorrow));
+  await page.fill('#reminderTime', '10:30');
+  await page.click('#reminderSave');
+  await page.waitForSelector('#reminderModal', { state: 'hidden' });
+  const expected = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 10, 30).getTime();
+
+  assert.match(await page.textContent('#reminderChip .label'), /^Tomorrow, /);
+  assert.equal(await page.getAttribute('#btnReminder', 'aria-pressed'), 'true');
+  const note = await noteByTitle('Call the bank');
+  assert.equal(note.remindAt, expected);
+  assert.match(await page.textContent(`#noteList [data-id="${note.id}"] .reminder-chip`), /Tomorrow/);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt, expected);
+
+  await page.click('#navViews [data-view="reminders"]');
+  await page.waitForFunction(() => location.hash.startsWith('#/reminders'));
+  assert.deepEqual(await noteTitles(), ['Call the bank']);
+  assert.equal(await page.textContent('#navViews [data-view="reminders"] .count'), '1');
+  await shot('reminders-view');
+});
+
+test('shows reminder notifications from push messages, and Snooze and Done update the note', async () => {
+  await context.grantPermissions(['notifications'], { origin: new URL(BASE).origin });
+  const sw = await serviceWorker();
+  const note = await noteByTitle('Call the bank');
+  const userId = await page.evaluate(() => SN.app.session().userId);
+  const tag = `sn-reminder-${note.id}`;
+
+  await deliverPush(sw, { type: 'reminder', userId, noteId: note.id, remindAt: note.remindAt, title: 'Call the bank', body: 'Ask about the mortgage rate' });
+  const shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Call the bank');
+  assert.match(shown.body, /Tomorrow, .* · Ask about the mortgage rate$/);
+  assert.deepEqual(shown.actions, ['snooze', 'done']);
+  assert.equal(shown.requireInteraction, true);
+  assert.equal(shown.data.noteId, note.id);
+
+  // Snooze: an hour from now, saved on this device and synced.
+  const before = Date.now();
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, Date.now() + 3600e3), { id: note.id, at: note.remindAt });
+  await page.waitForFunction((id) => SN.store.getNote(id).remindAt < Date.now() + 2 * 3600e3, note.id);
+  const snoozed = (await noteByTitle('Call the bank')).remindAt;
+  assert.ok(snoozed >= before + 3600e3 && snoozed <= Date.now() + 3600e3);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt, snoozed);
+
+  // A notification for a time that has since changed does nothing.
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, null), { id: note.id, at: note.remindAt });
+  assert.equal((await noteByTitle('Call the bank')).remindAt, snoozed);
+
+  // Done clears it.
+  await sw.evaluate(({ id, at }) => changeReminder(id, at, null), { id: note.id, at: snoozed });
+  await page.waitForFunction((id) => !SN.store.getNote(id).remindAt, note.id);
+  await waitForSynced();
+  assert.equal((await serverNotes()).find((n) => n.id === note.id).remindAt ?? null, null);
+
+  // Clicking the notification opens the note in the open window.
+  await page.click('#navViews [data-view="all"]');
+  await page.evaluate(() => SN.app.closeNote());
+  await sw.evaluate((id) => openApp(`/#/note/${id}`), note.id);
+  await page.waitForFunction((id) => SN.editor.currentId() === id, note.id);
+});
+
+test('reminder notifications hide the note when it is private or for another account', async () => {
+  const sw = await serviceWorker();
+  const note = await noteByTitle('Call the bank');
+  const userId = await page.evaluate(() => SN.app.session().userId);
+  const tag = `sn-reminder-${note.id}`;
+
+  await deliverPush(sw, { type: 'reminder', userId, noteId: note.id, remindAt: Date.now(), private: true });
+  let shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Reminder');
+  assert.match(shown.body, /Open SyncedNotes to see it\.$/);
+  assert.deepEqual(shown.actions, []);
+
+  await deliverPush(sw, { type: 'reminder', userId: 'someone-else', noteId: note.id, remindAt: Date.now(), title: 'Their secret', body: 'Not for you' });
+  shown = await notificationFor(sw, tag);
+  assert.equal(shown.title, 'Reminder');
+  assert.doesNotMatch(shown.body, /secret|Not for you/);
+  assert.equal(shown.data.noteId, null);
+});
+
+test('notification settings and the in-app alert when this device has no push subscription', async () => {
+  const info = await page.evaluate(() => SN.ui.api('GET', '/api/push'));
+  assert.equal(info.enabled, true);
+  assert.match(info.publicKey, /^[A-Za-z0-9_-]{87}$/);
+
+  await page.evaluate(() => SN.settings.open('notifications'));
+  await page.waitForSelector('#settingsModal.show #set-notifications.active');
+  await page.waitForFunction(() => document.getElementById('pushStateText').textContent !== 'Checking…');
+  assert.equal(await page.textContent('#pushStateText'), 'Notifications are off on this device.');
+  await page.waitForSelector('#btnPushEnable', { state: 'visible' });
+  assert.equal(await page.isHidden('#btnPushDisable'), true);
+  assert.match(await page.textContent('#pushDeviceList'), /No devices get notifications yet/);
+  await shot('settings-notifications');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#settingsModal', { state: 'hidden' });
+
+  // Without notifications here, the open app announces a reminder when it comes due.
+  const note = await noteByTitle('Call the bank');
+  await page.evaluate((id) => SN.store.updateNote(id, { remindAt: Date.now() + 1500 }), note.id);
+  await page.waitForSelector('.sn-toast:has-text("Reminder: Call the bank")', { timeout: 25000 });
+  await page.waitForSelector('#editorBanner .editor-banner.reminder');
+  await shot('reminder-due');
+  assert.equal(await page.getAttribute('#reminderChip', 'class'), 'btn-chip reminder-chip overdue');
+  await page.click('#editorBanner [data-cmd="note.reminderDone"]');
+  await page.waitForFunction((id) => !SN.store.getNote(id).remindAt, note.id);
+  assert.equal(await page.isHidden('#reminderChip'), true);
 });
 
 test('quick-add links save instantly for the user but ask when opened from another site', async () => {

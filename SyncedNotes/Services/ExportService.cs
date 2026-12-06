@@ -10,7 +10,7 @@ namespace SyncedNotes.Services;
 
 /// <summary>
 /// Exports every note (except the trash) as Markdown files with YAML front matter, grouped into a folder
-/// per binder, plus the images they use.
+/// per binder, plus the images and other files they use.
 /// </summary>
 public sealed partial class ExportService(AppDbContext db)
 {
@@ -25,8 +25,8 @@ public sealed partial class ExportService(AppDbContext db)
             .ToListAsync(ct);
         var attachments = await db.Attachments.AsNoTracking()
             .Where(a => a.UserId == userId)
-            .Select(a => new { a.Id, a.ContentType })
-            .ToDictionaryAsync(a => a.Id, a => a.ContentType, ct);
+            .Select(a => new { a.Id, a.ContentType, a.FileName })
+            .ToDictionaryAsync(a => a.Id, a => AttachmentRules.ExportExtension(a.ContentType, a.FileName), ct);
 
         var stream = new FileStream(
             Path.Combine(Path.GetTempPath(), $"syncednotes-export-{Guid.NewGuid():N}.zip"),
@@ -55,12 +55,12 @@ public sealed partial class ExportService(AppDbContext db)
                 var content = AttachmentUrlRegex().Replace(note.Content, m =>
                 {
                     if (!Guid.TryParse(m.Groups[1].Value, out var attachmentId) ||
-                        !attachments.TryGetValue(attachmentId, out var type))
+                        !attachments.TryGetValue(attachmentId, out var extension))
                     {
                         return m.Value;
                     }
                     usedAttachments.Add(attachmentId);
-                    return $"{toRoot}attachments/{attachmentId}{AttachmentRules.ExtensionFor(type)}";
+                    return $"{toRoot}attachments/{attachmentId}{extension}";
                 });
 
                 var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
@@ -72,12 +72,13 @@ public sealed partial class ExportService(AppDbContext db)
 
             foreach (var attachmentId in usedAttachments)
             {
-                var attachment = await db.Attachments.AsNoTracking().FirstAsync(a => a.Id == attachmentId, ct);
-                var entry = zip.CreateEntry(
-                    $"attachments/{attachment.Id}{AttachmentRules.ExtensionFor(attachment.ContentType)}",
-                    CompressionLevel.NoCompression);
+                var data = await db.Attachments.AsNoTracking()
+                    .Where(a => a.Id == attachmentId)
+                    .Select(a => a.Data)
+                    .FirstAsync(ct);
+                var entry = zip.CreateEntry($"attachments/{attachmentId}{attachments[attachmentId]}", CompressionLevel.NoCompression);
                 await using var entryStream = entry.Open();
-                await entryStream.WriteAsync(attachment.Data, ct);
+                await entryStream.WriteAsync(data, ct);
             }
 
             var readme = zip.CreateEntry("README.txt");
@@ -85,7 +86,8 @@ public sealed partial class ExportService(AppDbContext db)
             {
                 await writer.WriteAsync(
                     $"SyncedNotes export created {DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC.\n" +
-                    $"{notes.Count} notes (Markdown with YAML front matter) and {usedAttachments.Count} images.\n" +
+                    $"{notes.Count} notes (Markdown with YAML front matter) and {Plural(usedAttachments.Count, "attachment")} " +
+                    "(images and other files) in the attachments folder.\n" +
                     "Archived notes are in notes/Archive. These files can be imported back into SyncedNotes.\n");
             }
         }
@@ -106,12 +108,15 @@ public sealed partial class ExportService(AppDbContext db)
         if (note.IsArchived) sb.Append("archived: true\n");
         if (note.Color is not null) sb.Append("color: ").Append(note.Color).Append('\n');
         if (note.Icon is not null) sb.Append("icon: ").Append(Q(note.Icon)).Append('\n');
+        if (note.RemindAt is { } remindAt) sb.Append("reminder: ").Append(Iso(remindAt)).Append('\n');
         sb.Append("created: ").Append(Iso(note.CreatedAt)).Append('\n');
         sb.Append("updated: ").Append(Iso(note.UpdatedAt)).Append('\n');
         sb.Append("id: ").Append(note.Id).Append('\n');
         sb.Append("---\n\n");
         return sb.ToString();
     }
+
+    private static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
 
     // Invariant culture: some server cultures (e.g. ar-SA, th-TH) use non-Gregorian calendars.
     private static string Iso(long ms) =>

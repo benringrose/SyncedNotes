@@ -76,6 +76,7 @@
             archived: !!n.archived,
             trashedAt: n.trashedAt || null,
             sortOrder: n.sortOrder || 0,
+            remindAt: n.remindAt || null,
             createdAt: n.createdAt || 0,
             updatedAt: n.updatedAt || 0,
             deleted: !!n.deleted,
@@ -111,6 +112,7 @@
             archived: !!n.archived,
             trashedAt: n.trashedAt || null,
             sortOrder: n.sortOrder || 0,
+            remindAt: n.remindAt || null,
             createdAt: n.createdAt,
             updatedAt: n.updatedAt,
             rev: n.rev,
@@ -136,32 +138,31 @@
         };
     }
 
-    /** Uploads images that were pasted/dropped while offline, then moves them into the attachment cache. */
+    /** Uploads images and files that were added while offline, then moves them into the attachment cache. */
     async function uploadAttachments(outcome) {
         const pending = (await SN.db.getAll('attachments')).filter((a) => !a.uploaded && !a.failed);
         for (const a of pending) {
+            const isFile = a.kind === 'file';
             try {
                 await request('PUT', `/api/attachments/${a.id}`, a.blob, {
                     'Content-Type': a.type || 'application/octet-stream',
-                    'X-File-Name': encodeURIComponent(a.name || 'image'),
+                    'X-File-Name': encodeURIComponent(a.name || (isFile ? 'file' : 'image')),
                 });
             } catch (e) {
                 if (e.code === 'server' && [400, 409, 413, 415].includes(e.status)) {
                     a.failed = e.message;
                     await SN.db.put('attachments', a);
-                    outcome.errors.push(`Image "${a.name}" couldn't be uploaded: ${e.message}`);
+                    outcome.errors.push(`${isFile ? 'File' : 'Image'} "${a.name}" couldn't be uploaded: ${e.message}`);
                     continue;
                 }
                 throw e;
             }
             outcome.uploaded++;
-            // Keep a copy for offline use in the cache the service worker serves images from.
+            // Keep a copy for offline use in the cache the service worker serves attachments from.
             if (root.caches) {
                 try {
                     const cache = await root.caches.open(ATTACHMENT_CACHE);
-                    await cache.put(`/attachments/${a.id}`, new Response(a.blob, {
-                        headers: { 'Content-Type': a.type || 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable' },
-                    }));
+                    await cache.put(`/attachments/${a.id}`, new Response(a.blob, { headers: SN.util.attachmentHeaders(a) }));
                     await SN.db.delete('attachments', a.id);
                     continue;
                 } catch { /* fall back to keeping it in IndexedDB */ }
@@ -383,7 +384,7 @@
         SyncError,
         ATTACHMENT_CACHE,
         request,
-        /** Runs a full sync (upload images, push local changes, pull remote changes). */
+        /** Runs a full sync (upload attachments, push local changes, pull remote changes). */
         run: () => withLock(runCore),
         /** Number of local changes waiting to be pushed. */
         async pendingCount() {

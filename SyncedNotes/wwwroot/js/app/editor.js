@@ -11,7 +11,6 @@
     let lastSaved = { title: '', content: '' };
     let pendingSel = null;
     let pendingKind = null;
-    let syncingScroll = false;
     let previewStale = true;
     const histories = new Map();
     const listeners = [];
@@ -132,6 +131,18 @@
         $('#btnArchive').toggleClass('active', !!note.archived).attr('title', note.archived ? 'Unarchive (Alt+A)' : 'Archive (Alt+A)')
             .find('.bi').attr('class', note.archived ? 'bi bi-archive-fill' : 'bi bi-archive');
         $('[data-archive-label]').text(note.archived ? 'Unarchive' : 'Archive');
+        const shared = SN.shares.isShared(note.id);
+        $('#btnShare').toggleClass('active', shared)
+            .attr('title', shared ? 'Shared with a read-only link: manage links' : 'Share a read-only link')
+            .find('.bi').attr('class', shared ? 'bi bi-globe2' : 'bi bi-share');
+
+        const overdue = SN.reminders.isOverdue(note);
+        $('#btnReminder').toggleClass('active', !!note.remindAt).attr('aria-pressed', !!note.remindAt)
+            .attr('title', note.remindAt ? `Reminder: ${util.formatReminder(note.remindAt)} (Alt+R)` : 'Remind me (Alt+R)')
+            .find('.bi').attr('class', note.remindAt ? 'bi bi-bell-fill' : 'bi bi-bell');
+        $('#reminderChip').prop('hidden', !note.remindAt).toggleClass('overdue', overdue)
+            .attr('title', note.remindAt ? `${overdue ? 'Reminder was due' : 'Reminder'} ${util.formatDateTime(note.remindAt)}` : '')
+            .find('.label').text(note.remindAt ? util.formatReminder(note.remindAt) : '');
 
         $('#noteIconBtn').html(ui.iconHtml(note.icon, 'bi-file-earmark-text'));
         $editor.attr('class', `editor ${note.color ? 'has-color ' + ui.colorClass(note.color) : ''} ${mode === 'preview' ? 'mode-preview' : ''} ${readOnly ? 'read-only' : ''}`.trim());
@@ -141,9 +152,16 @@
             banner = `<div class="editor-banner trash"><i class="bi bi-trash3"></i><span>This note is in the trash and will be deleted after 30 days.</span>
                 <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.restore">Restore</button>
                 <button type="button" class="btn btn-sm btn-danger" data-cmd="note.deleteForever">Delete forever</button></span></div>`;
-        } else if (note.archived) {
-            banner = `<div class="editor-banner archive"><i class="bi bi-archive"></i><span>Archived</span>
-                <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.archive">Unarchive</button></span></div>`;
+        } else {
+            if (overdue) {
+                banner += `<div class="editor-banner reminder"><i class="bi bi-bell-fill"></i><span>Reminder · ${esc(util.formatReminder(note.remindAt))}</span>
+                    <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.reminderSnooze">Snooze 1 hour</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-cmd="note.reminderDone"><i class="bi bi-check-lg"></i> Done</button></span></div>`;
+            }
+            if (note.archived) {
+                banner += `<div class="editor-banner archive"><i class="bi bi-archive"></i><span>Archived</span>
+                    <span class="ms-auto"><button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="note.archive">Unarchive</button></span></div>`;
+            }
         }
         $('#editorBanner').html(banner);
         $('#noteDates').text(`Created ${util.formatDateTime(note.createdAt)} · Edited ${util.formatRelative(note.updatedAt)}`)
@@ -187,9 +205,12 @@
 
     function updateCounts() {
         const text = ta.value;
-        const words = util.wordCount(util.stripMarkdown(text));
-        const minutes = Math.max(1, Math.round(words / 220));
-        $('#wordCount').text(`${words.toLocaleString()} word${words === 1 ? '' : 's'} · ${text.length.toLocaleString()} characters · ${minutes} min read`);
+        const { words, images, seconds } = util.readingTime(text);
+        const $count = $('#wordCount').text(`${words.toLocaleString()} word${words === 1 ? '' : 's'} · ${text.length.toLocaleString()} character${text.length === 1 ? '' : 's'}`);
+        if (!words && !images) return;
+        const pictures = images ? `, plus time to look at ${images === 1 ? 'the image' : `${images.toLocaleString()} images`}` : '';
+        $count.append(' · ', $('<span class="reading-time"></span>').text(`${util.formatReadingTime(seconds)} read`)
+            .attr('title', `Reading time: ${words.toLocaleString()} word${words === 1 ? '' : 's'} at ${util.READING_WPM} words a minute${pictures}`));
     }
 
     function updateUndoButtons() {
@@ -284,18 +305,6 @@
         const nl = v.indexOf('\n', e);
         const end = nl < 0 ? v.length : nl;
         return { start, end, text: v.slice(start, end) };
-    }
-
-    function inFence(v, pos) {
-        let fence = null;
-        const lines = v.slice(0, pos).split('\n');
-        lines.pop();
-        for (const line of lines) {
-            const m = /^\s*(```+|~~~+)/.exec(line);
-            if (!m) continue;
-            if (!fence) fence = m[1][0]; else if (m[1][0] === fence) fence = null;
-        }
-        return !!fence;
     }
 
     function wrap(before, after, placeholder) {
@@ -394,6 +403,7 @@
                 return edit(s, e, text, s + label.length + 3, s + label.length + 11);
             }
             case 'image': return $('#imageFileInput').val('').trigger('click');
+            case 'attach': return $('#attachFileInput').val('').trigger('click');
             case 'table':
                 return insertBlock('| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |', 2, 10);
             case 'hr': return insertBlock('---\n');
@@ -409,7 +419,7 @@
         const { start, end } = lineBounds(v, s);
         const line = v.slice(start, end);
         const m = /^(\s*)((?:>\s?)+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|(\d+)([.)])\s+)/.exec(line);
-        if (!m || s < start + m[0].length || inFence(v, start)) return false;
+        if (!m || s < start + m[0].length || markdown.inFence(v, start)) return false;
         const rest = line.slice(m[0].length);
         if (!rest.trim() && s === end) {
             // Leave the list with a blank line so the next paragraph isn't swallowed by the last item.
@@ -448,17 +458,21 @@
         }
     }
 
-    // ------------------------------------------------------------------ Images
-    function imageFilesFrom(dt) {
+    // ------------------------------------------------------------------ Attachments (images and other files)
+    function filesFrom(dt) {
         if (!dt) return [];
         let files = Array.from(dt.files || []);
         if (!files.length && dt.items) {
             files = Array.from(dt.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
         }
-        return files.filter((f) => f.type && f.type.startsWith('image/'));
+        return files;
     }
 
-    async function insertImages(files) {
+    /** Whether files dropped on this element are attached to the open note (see main.js for drops elsewhere). */
+    const acceptsDrop = (target) => !!noteId && !readOnly && target instanceof Node && bodyEl.contains(target);
+
+    /** Images go in as images; any other file (a PDF, a document…) as a download link. */
+    async function insertFiles(files) {
         if (!noteId || readOnly || !files.length) return;
         const items = await SN.attachments.add(files);
         if (!items.length) return;
@@ -466,7 +480,11 @@
         const prefix = s > 0 && v[s - 1] !== '\n' ? '\n' : '';
         const text = prefix + items.map((i) => i.markdown).join('\n') + '\n';
         edit(s, e, text, s + text.length, s + text.length);
-        ui.toast(items.length === 1 ? 'Image added' : `${items.length} images added`, { type: 'success', timeout: 2000 });
+        const images = items.filter((i) => i.image).length;
+        const message = images === items.length ? (images === 1 ? 'Image added' : `${images} images added`)
+            : images === 0 ? (items.length === 1 ? 'File attached' : `${items.length} files attached`)
+                : `${items.length} attachments added`;
+        ui.toast(message, { type: 'success', timeout: 2000 });
     }
 
     // ------------------------------------------------------------------ Events
@@ -495,6 +513,8 @@
 
         ta.addEventListener('keydown', (e) => {
             if (e.isComposing || e.keyCode === 229) return;
+            // While the slash menu is showing, it takes the arrows, Enter, Tab and Esc.
+            if (SN.slash && SN.slash.handleKey(e)) return;
             const mod = e.ctrlKey || e.metaKey;
             const k = e.key.toLowerCase();
             if (mod && !e.altKey) {
@@ -533,10 +553,10 @@
 
         ta.addEventListener('paste', (e) => {
             const dt = e.clipboardData;
-            const images = imageFilesFrom(dt);
-            if (images.length) {
+            const files = filesFrom(dt);
+            if (files.length) {
                 e.preventDefault();
-                insertImages(images);
+                insertFiles(files);
                 return;
             }
             const text = dt ? dt.getData('text/plain').trim() : '';
@@ -561,11 +581,11 @@
             }
         });
 
-        // Drag & drop images onto the editor.
-        const hasImages = (dt) => dt && Array.from(dt.items || []).some((i) => i.kind === 'file' && /^image\//.test(i.type));
+        // Drag & drop images and other files onto the editor.
+        const hasFiles = (dt) => dt && Array.from(dt.types || []).includes('Files');
         $(bodyEl).on('dragover', (e) => {
             const dt = e.originalEvent.dataTransfer;
-            if (!hasImages(dt) || readOnly) return;
+            if (!hasFiles(dt) || !acceptsDrop(e.target)) return;
             e.preventDefault();
             e.stopPropagation();
             dt.dropEffect = 'copy';
@@ -574,15 +594,16 @@
             if (!bodyEl.contains(e.originalEvent.relatedTarget)) bodyEl.classList.remove('drag-over');
         }).on('drop', (e) => {
             bodyEl.classList.remove('drag-over');
-            const files = imageFilesFrom(e.originalEvent.dataTransfer);
+            if (!acceptsDrop(e.target)) return;
+            const files = filesFrom(e.originalEvent.dataTransfer);
             if (!files.length) return;
             e.preventDefault();
             e.stopPropagation();
-            insertImages(files);
+            insertFiles(files);
         });
 
-        $('#imageFileInput').on('change', function () {
-            insertImages(Array.from(this.files || []));
+        $('#imageFileInput, #attachFileInput').on('change', function () {
+            insertFiles(Array.from(this.files || []));
             this.value = '';
         });
 
@@ -617,13 +638,19 @@
             if (mode === 'preview' && !readOnly) setMode(isSmallScreen() ? 'edit' : 'split', true);
         });
 
-        // Keep editor and preview scrolled together in split view.
+        // Keep editor and preview scrolled together in split view. Moving one pane fires a scroll event on it in the
+        // next frame. That echo is ignored: passed back, rounding would nudge the pane you scrolled (or the line
+        // that typewriter scrolling just centred).
+        const syncedTo = new Map(); // pane → the scrollTop this code gave it
         const syncScroll = (from, to) => () => {
-            if (mode !== 'split' || !store.state.prefs.syncScroll || syncingScroll) return;
-            syncingScroll = true;
-            const ratio = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
-            to.scrollTop = ratio * (to.scrollHeight - to.clientHeight);
-            requestAnimationFrame(() => { syncingScroll = false; });
+            if (mode !== 'split' || !store.state.prefs.syncScroll) return;
+            const echo = syncedTo.get(from);
+            syncedTo.delete(from);
+            if (echo !== undefined && Math.abs(from.scrollTop - echo) < 1) return;
+            const top = (from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight)) * (to.scrollHeight - to.clientHeight);
+            if (Math.abs(to.scrollTop - top) < 1) return;
+            to.scrollTop = top;
+            syncedTo.set(to, to.scrollTop);
         };
         ta.addEventListener('scroll', syncScroll(ta, previewScroll), { passive: true });
         previewScroll.addEventListener('scroll', syncScroll(previewScroll, ta), { passive: true });
@@ -697,6 +724,7 @@
             if (source === 'remote') setSaveStatus(note.dirty && note.dirty.length ? 'pending' : 'synced');
         });
         store.on('binders', () => { if (noteId) updateChrome(); });
+        store.on('shares', () => { if (noteId) updateChrome(); });
         store.on('sync', (s) => {
             const note = noteId && store.getNote(noteId);
             if (!note || persistSoon.pending()) return;
@@ -733,7 +761,7 @@
     }
 
     SN.editor = {
-        init, open, close, flush, undo, redo, format, setMode, cycleMode, insertImages,
+        init, open, close, flush, undo, redo, format, setMode, cycleMode, insertFiles, acceptsDrop,
         /** Replaces [start, end) of the content as one undo step (see edit). */
         replaceRange: edit,
         onEvent: (fn) => listeners.push(fn),

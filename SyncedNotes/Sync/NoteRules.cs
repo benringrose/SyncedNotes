@@ -70,6 +70,13 @@ public static partial class NoteRules
     public static long? ClampOptionalTime(long? value, long now) =>
         value is null or <= 0 ? null : ClampTime(value.Value, now);
 
+    /// <summary>
+    /// A reminder time, unlike the other timestamps, is meant to be in the future, so it isn't clamped to now.
+    /// It may also be in the past (set offline, or overdue). Values outside what a date can hold mean no reminder.
+    /// </summary>
+    public static long? NormalizeReminder(long? value) =>
+        value is > 0 and <= NoteLimits.MaxRemindAt ? value : null;
+
     /// <summary>Derives a title from the first meaningful line of Markdown content.</summary>
     public static string DeriveTitle(string? content)
     {
