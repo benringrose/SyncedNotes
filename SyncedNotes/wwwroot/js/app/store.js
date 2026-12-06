@@ -109,20 +109,30 @@
         }
     }
 
-    /** Notes for the current view and search, split into pinned and other notes, with the parsed search. */
-    function visibleNotes() {
-        const query = parsedSearch();
-        const list = Array.from(state.notes.values()).filter((n) => inView(n, state.view) && SN.search.matches(n, query));
-        const sorted = list.sort(state.view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
-            : state.view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
+    /** Notes in a view that match a parsed search (all of them when it's null), sorted as its list shows them and split into pinned and other notes. */
+    function viewNotes(view, query) {
+        const list = Array.from(state.notes.values()).filter((n) => inView(n, view) && (!query || SN.search.matches(n, query)));
+        const sorted = list.sort(view.type === 'trash' ? (a, b) => b.trashedAt - a.trashedAt
+            : view.type === 'reminders' ? (a, b) => a.remindAt - b.remindAt
                 : comparator(state.prefs));
-        const splitPins = !['trash', 'archive', 'pinned', 'reminders'].includes(state.view.type);
+        const splitPins = !['trash', 'archive', 'pinned', 'reminders'].includes(view.type);
         return {
             pinned: splitPins ? sorted.filter((n) => n.pinned) : [],
             others: splitPins ? sorted.filter((n) => !n.pinned) : sorted,
             total: sorted.length,
-            query,
         };
+    }
+
+    /** Notes for the current view and search, split into pinned and other notes, with the parsed search. */
+    function visibleNotes() {
+        const query = parsedSearch();
+        return { ...viewNotes(state.view, query), query };
+    }
+
+    /** Every note in a view, ignoring the search box, in the order its list shows them (pinned first). */
+    function notesInView(view) {
+        const { pinned, others } = viewNotes(view, null);
+        return pinned.concat(others);
     }
 
     function counts() {
@@ -574,7 +584,7 @@
     SN.store = {
         state, DEFAULT_PREFS, on, emit, broadcast,
         load, reloadFromDb,
-        getNote, getBinder, listBinders, visibleNotes, counts, allTags, findNoteByTitle, inView,
+        getNote, getBinder, listBinders, visibleNotes, notesInView, counts, allTags, findNoteByTitle, inView,
         minSortOrder: () => minSortOrder(state.notes),
         createNote, updateNote, updateNotes, deleteNotesForever,
         createBinder, updateBinder, updateBinders, deleteBinder,
