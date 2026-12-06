@@ -452,6 +452,29 @@ public class SharedImageTests(SyncedNotesFactory factory) : IClassFixture<Synced
     }
 
     [Fact]
+    public async Task Files_the_note_links_to_are_offered_as_downloads_through_the_link()
+    {
+        var user = await factory.CreateUserAsync();
+        var client = factory.CreateClientFor(user);
+        var file = Guid.NewGuid();
+        var pdf = Pdf();
+        await client.UploadFileAsync(file, pdf, "Itinerary.pdf", "application/pdf").AssertStatusAsync(HttpStatusCode.OK);
+        var change = NewNote("Trip", $"Tickets: [Itinerary.pdf](/attachments/{file} \"{pdf.Length} B\")");
+        await client.PushNotesAsync(change);
+        var path = Sharing.Path(await client.ShareAsync(change.Id));
+
+        var response = await factory.VisitAsync($"{path}/attachments/{file}");
+
+        await response.AssertStatusAsync(HttpStatusCode.OK);
+        Assert.Equal(pdf, await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal("application/pdf", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("Itinerary.pdf", response.Content.Headers.ContentDisposition.FileNameStar);
+        Assert.Contains("sandbox", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.True(response.Headers.CacheControl!.NoCache);
+    }
+
+    [Fact]
     public async Task References_are_matched_whatever_the_case_of_the_id()
     {
         var (_, _, path, image, _) = await SharedNoteWithImageAsync(id => $"/attachments/{id.ToString().ToUpperInvariant()}");

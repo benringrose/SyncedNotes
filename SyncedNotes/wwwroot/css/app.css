@@ -1151,6 +1151,31 @@ body.dragging-note .sidebar [data-drop] { outline: 1px dashed transparent; }
 .app-banner .btn { margin-left: auto; }
 
 /* ==========================================================================
+   Reminders
+   ========================================================================== */
+:root { --sn-reminder: #b45309; --sn-reminder-soft: rgba(217, 119, 6, 0.12); }
+[data-bs-theme="dark"] { --sn-reminder: #f0b44c; --sn-reminder-soft: rgba(240, 180, 76, 0.14); }
+
+.tag-chip.reminder-chip { color: var(--sn-text); }
+.tag-chip.reminder-chip .bi { color: var(--sn-muted); }
+.tag-chip.reminder-chip.overdue, .btn-chip.reminder-chip.overdue { background: var(--sn-reminder-soft); border-color: transparent; color: var(--sn-reminder); font-weight: 600; }
+.tag-chip.reminder-chip.overdue .bi, .btn-chip.reminder-chip.overdue > .bi:first-child { color: var(--sn-reminder); }
+.nc-chips .tag-chip.reminder-chip:first-child { max-width: 100%; }
+#btnReminder.active { color: var(--sn-reminder); background: var(--sn-reminder-soft); }
+.nav-item.has-overdue .count { color: var(--sn-reminder); font-weight: 700; }
+.nav-item.has-overdue > .bi { color: var(--sn-reminder); }
+
+.editor-banner.reminder { background: var(--sn-reminder-soft); color: var(--sn-reminder); }
+.editor-banner.reminder + .editor-banner { margin-top: 6px; }
+
+.reminder-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.reminder-preset { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 8px 12px; border-radius: 10px; }
+.reminder-preset small { color: var(--sn-muted); font-size: 0.76rem; }
+.reminder-preset:hover small, .reminder-preset:focus-visible small { color: inherit; }
+.reminder-custom { margin: 0; }
+.reminder-push-hint { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 8px 12px; border-radius: 10px; background: var(--sn-surface-2); border: 1px solid var(--sn-border); font-size: 0.85rem; color: var(--sn-muted); }
+
+/* ==========================================================================
    Sharing: the share dialog and the public read-only page (/s/{token})
    ========================================================================== */
 .share-intro { color: var(--sn-muted); font-size: 0.88rem; }

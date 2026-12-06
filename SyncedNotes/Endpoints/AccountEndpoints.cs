@@ -252,6 +252,7 @@ public static partial class AccountEndpoints
         await db.ApiTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
         await db.RecoveryCodes.Where(r => r.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserStates.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.PushSubscriptions.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
         var result = await users.DeleteAsync(user);
         if (!result.Succeeded) return ApiProblems.BadRequest("The account couldn't be deleted.");
 

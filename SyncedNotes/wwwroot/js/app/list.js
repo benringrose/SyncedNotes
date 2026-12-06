@@ -68,6 +68,9 @@
         const binderChip = binder ? `<span class="tag-chip binder-chip ${ui.colorClass(binder.color)}">${ui.iconHtml(binder.icon, 'bi-folder2')} ${esc(binder.name)}</span>` : '';
         const tagLimit = grid ? (binder ? 1 : 2) : 3;
         const tags = (n.tags || []).slice(0, tagLimit).map((t) => `<span class="tag-chip">#${esc(t)}</span>`).join('');
+        const reminderChip = n.remindAt && !n.trashedAt
+            ? `<span class="tag-chip reminder-chip${SN.reminders.isOverdue(n) ? ' overdue' : ''}" title="Reminder ${esc(util.formatDateTime(n.remindAt))}"><i class="bi bi-bell${SN.reminders.isOverdue(n) ? '-fill' : ''}"></i> ${esc(util.formatReminder(n.remindAt))}</span>`
+            : '';
         const menuBtn = '<button type="button" class="btn btn-icon btn-sm item-menu-btn" data-item-menu tabindex="-1" aria-label="Note actions"><i class="bi bi-three-dots"></i></button>';
         const common = `data-id="${n.id}" role="option" aria-selected="${selected}" tabindex="${selected ? 0 : -1}"`;
         const showSnippet = store.state.prefs.showSnippets !== false;
@@ -79,7 +82,7 @@
                 <div class="nc-head"><span class="nc-icon">${ui.iconHtml(n.icon)}</span><div class="nc-title">${highlight(title, words)}</div>${shared}${n.pinned ? '<i class="bi bi-pin-angle-fill nc-pin" title="Pinned"></i>' : ''}</div>
                 <div class="nc-body${img ? ' has-image' : ''}">${highlight(snippetText(n, words), words)}</div>
                 ${img ? `<div class="nc-thumb" style="background-image:url('${esc(img)}')"></div>` : ''}
-                <div class="nc-foot"><div class="nc-chips">${binderChip}${tags}</div><span class="nc-date" title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms, true))}</span></div>
+                <div class="nc-foot"><div class="nc-chips">${reminderChip}${binderChip}${tags}</div><span class="nc-date" title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms, true))}</span></div>
                 ${menuBtn}</div>`;
         }
         return `<div class="note-item${colorCls}${selected ? ' selected' : ''}" ${common}>
@@ -87,7 +90,7 @@
             <div class="ni-title">${highlight(title, words)}</div>
             <div class="ni-meta">${shared}${n.pinned && n.icon ? '<i class="bi bi-pin-angle-fill" title="Pinned"></i>' : ''}<span title="${d.label} ${esc(util.formatDateTime(d.ms))}">${esc(util.formatRelative(d.ms))}</span></div>
             ${showSnippet ? `<div class="ni-snippet">${highlight(snippetText(n, words), words) || '<em>No content</em>'}</div>` : ''}
-            <div class="ni-tags">${binderChip}${tags}</div>
+            <div class="ni-tags">${reminderChip}${binderChip}${tags}</div>
             ${menuBtn}</div>`;
     }
 
@@ -121,6 +124,7 @@
         const newBtn = '<button type="button" class="btn btn-primary btn-sm mt-2" data-cmd="note.new"><i class="bi bi-plus-lg"></i> New note</button>';
         switch (view.type) {
             case 'pinned': return '<i class="bi bi-pin-angle"></i><h2>No pinned notes</h2><p>Pin important notes to keep them at the top.</p>';
+            case 'reminders': return '<i class="bi bi-bell"></i><h2>No reminders</h2><p>Use the <i class="bi bi-bell"></i> button on a note to be reminded about it at a set time.</p>';
             case 'archive': return '<i class="bi bi-archive"></i><h2>Archive is empty</h2><p>Archive notes you want to keep but don\'t need to see every day.</p>';
             case 'trash': return '<i class="bi bi-trash3"></i><h2>Trash is empty</h2><p>Deleted notes stay here for 30 days.</p>';
             case 'unfiled': return '<i class="bi bi-inbox"></i><h2>No unfiled notes</h2><p>Notes that aren\'t in a binder appear here.</p>';
@@ -145,7 +149,7 @@
     // ------------------------------------------------------------------ Render
     function manualSortEnabled() {
         const { prefs, view, search } = store.state;
-        return prefs.sort === 'manual' && !search && !['trash', 'archive'].includes(view.type);
+        return prefs.sort === 'manual' && !search && !['trash', 'archive', 'reminders'].includes(view.type);
     }
 
     function render() {

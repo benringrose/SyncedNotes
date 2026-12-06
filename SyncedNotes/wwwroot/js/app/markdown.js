@@ -123,13 +123,69 @@
         return DOMPurify.sanitize(html, PURIFY_CONFIG);
     }
 
-    /** Post-render touches that need the live DOM (local images, wiki links, tables). */
+    const FILE_ICONS = [
+        [/^pdf$/, 'pdf'],
+        [/^(docx?|odt|rtf|pages)$/, 'word'],
+        [/^(xlsx?|xlsm|ods|csv|tsv|numbers)$/, 'excel'],
+        [/^(pptx?|odp|key)$/, 'ppt'],
+        [/^(zip|7z|rar|gz|tgz|bz2|xz|tar)$/, 'zip'],
+        [/^(mp3|wav|flac|m4a|aac|ogg|oga|opus|wma)$/, 'music'],
+        [/^(mp4|m4v|mov|mkv|webm|avi|wmv)$/, 'play'],
+        [/^(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?|svg|ico)$/, 'image'],
+        [/^(txt|md|markdown|log|ini|cfg)$/, 'text'],
+        [/^(json|xml|html?|css|js|ts|cs|sql|ps1|sh|py|java|go|rs|ya?ml)$/, 'code'],
+    ];
+
+    /** The Bootstrap Icons class for a file, chosen by its extension. */
+    function fileIcon(name) {
+        const m = /\.([a-z0-9]{1,8})$/i.exec(String(name || '').trim());
+        const ext = m ? m[1].toLowerCase() : '';
+        const hit = FILE_ICONS.find(([re]) => re.test(ext));
+        return hit ? `bi-file-earmark-${hit[1]}` : 'bi-file-earmark';
+    }
+
+    const attachmentId = (url) => url.split('/').pop().split(/[?#]/)[0];
+    const SIZE_TITLE = /^\d[\d.,]*\s?(B|KB|MB|GB)$/;
+
+    /**
+     * Links to attachments are files other than images (PDFs, documents and so on): they become download chips with an
+     * icon and the size from the link's title. Files not uploaded yet download from this device. Also used by the
+     * shared-note page, which has no copies on the device.
+     */
+    function enhanceFileLink(a) {
+        if (a.classList.contains('attachment-link') || a.querySelector('img')) return;
+        const local = SN.attachments ? SN.attachments.local(attachmentId(a.getAttribute('href'))) : null;
+        const name = a.textContent.trim() || (local && local.name) || 'file';
+        const size = SIZE_TITLE.test(a.title || '') ? a.title : '';
+        if (local) {
+            a.href = local.url;
+            a.setAttribute('download', local.name);
+        } else {
+            // An empty download attribute keeps the name the server sends.
+            a.setAttribute('download', '');
+        }
+        a.classList.add('attachment-link');
+        a.title = size ? `Download ${name} (${size})` : `Download ${name}`;
+        if (!a.textContent.trim()) a.append(name);
+        const icon = document.createElement('i');
+        icon.className = `bi ${fileIcon(name)}`;
+        icon.setAttribute('aria-hidden', 'true');
+        a.prepend(icon);
+        if (size) {
+            const meta = document.createElement('span');
+            meta.className = 'attachment-size';
+            meta.textContent = size;
+            a.append(meta);
+        }
+    }
+
+    /** Post-render touches that need the live DOM (local images, attachment links, wiki links, tables). */
     function enhance(container) {
         container.querySelectorAll('img[src^="/attachments/"]').forEach((img) => {
-            const id = img.getAttribute('src').split('/').pop().split('?')[0];
-            const local = SN.attachments.localUrl(id);
+            const local = SN.attachments.localUrl(attachmentId(img.getAttribute('src')));
             if (local) img.src = local;
         });
+        container.querySelectorAll('a[href^="/attachments/"]').forEach(enhanceFileLink);
         container.querySelectorAll('a[data-wikilink]').forEach((a) => {
             const note = SN.store.findNoteByTitle(a.getAttribute('data-wikilink'));
             if (note) {
@@ -176,5 +232,5 @@
         return src;
     }
 
-    SN.markdown = { render, enhance, toggleTask, resolveLanguage, LANGUAGE_MENU };
+    SN.markdown = { render, enhance, enhanceFileLink, toggleTask, resolveLanguage, LANGUAGE_MENU };
 })();

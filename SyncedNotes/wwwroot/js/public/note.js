@@ -1,6 +1,7 @@
 /* SyncedNotes – a note shared through a read-only public link (Pages/PublicNote.cshtml).
    Renders the note with the app's own Markdown pipeline (marked + DOMPurify + highlight.js), then adapts it for
-   visitors: images load through the link, links to the owner's other notes become plain text and tasks can't be ticked. */
+   visitors: images and files load through the link, links to the owner's other notes become plain text and tasks can't
+   be ticked. */
 (function ($) {
     'use strict';
 
@@ -18,7 +19,10 @@
 
         const throughLink = (url) => `${base}/attachments/${encodeURIComponent(url.slice('/attachments/'.length).split(/[?#]/)[0])}`;
         content.querySelectorAll('img[src^="/attachments/"]').forEach((img) => img.setAttribute('src', throughLink(img.getAttribute('src'))));
-        content.querySelectorAll('a[href^="/attachments/"]').forEach((a) => a.setAttribute('href', throughLink(a.getAttribute('href'))));
+        content.querySelectorAll('a[href^="/attachments/"]').forEach((a) => {
+            a.setAttribute('href', throughLink(a.getAttribute('href')));
+            SN.markdown.enhanceFileLink(a); // a download chip, as in the app
+        });
         content.querySelectorAll('a[data-wikilink]').forEach((a) => {
             const span = document.createElement('span');
             span.className = 'wikilink';
