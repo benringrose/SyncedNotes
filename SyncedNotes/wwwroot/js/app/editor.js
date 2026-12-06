@@ -409,6 +409,7 @@
                 return edit(s, e, text, s + label.length + 3, s + label.length + 11);
             }
             case 'image': return $('#imageFileInput').val('').trigger('click');
+            case 'attach': return $('#attachFileInput').val('').trigger('click');
             case 'table':
                 return insertBlock('| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |', 2, 10);
             case 'hr': return insertBlock('---\n');
@@ -463,17 +464,21 @@
         }
     }
 
-    // ------------------------------------------------------------------ Images
-    function imageFilesFrom(dt) {
+    // ------------------------------------------------------------------ Attachments (images and other files)
+    function filesFrom(dt) {
         if (!dt) return [];
         let files = Array.from(dt.files || []);
         if (!files.length && dt.items) {
             files = Array.from(dt.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
         }
-        return files.filter((f) => f.type && f.type.startsWith('image/'));
+        return files;
     }
 
-    async function insertImages(files) {
+    /** Whether files dropped on this element are attached to the open note (see main.js for drops elsewhere). */
+    const acceptsDrop = (target) => !!noteId && !readOnly && target instanceof Node && bodyEl.contains(target);
+
+    /** Images go in as images; any other file (a PDF, a document…) as a download link. */
+    async function insertFiles(files) {
         if (!noteId || readOnly || !files.length) return;
         const items = await SN.attachments.add(files);
         if (!items.length) return;
@@ -481,7 +486,11 @@
         const prefix = s > 0 && v[s - 1] !== '\n' ? '\n' : '';
         const text = prefix + items.map((i) => i.markdown).join('\n') + '\n';
         edit(s, e, text, s + text.length, s + text.length);
-        ui.toast(items.length === 1 ? 'Image added' : `${items.length} images added`, { type: 'success', timeout: 2000 });
+        const images = items.filter((i) => i.image).length;
+        const message = images === items.length ? (images === 1 ? 'Image added' : `${images} images added`)
+            : images === 0 ? (items.length === 1 ? 'File attached' : `${items.length} files attached`)
+                : `${items.length} attachments added`;
+        ui.toast(message, { type: 'success', timeout: 2000 });
     }
 
     // ------------------------------------------------------------------ Events
@@ -548,10 +557,10 @@
 
         ta.addEventListener('paste', (e) => {
             const dt = e.clipboardData;
-            const images = imageFilesFrom(dt);
-            if (images.length) {
+            const files = filesFrom(dt);
+            if (files.length) {
                 e.preventDefault();
-                insertImages(images);
+                insertFiles(files);
                 return;
             }
             const text = dt ? dt.getData('text/plain').trim() : '';
@@ -576,11 +585,11 @@
             }
         });
 
-        // Drag & drop images onto the editor.
-        const hasImages = (dt) => dt && Array.from(dt.items || []).some((i) => i.kind === 'file' && /^image\//.test(i.type));
+        // Drag & drop images and other files onto the editor.
+        const hasFiles = (dt) => dt && Array.from(dt.types || []).includes('Files');
         $(bodyEl).on('dragover', (e) => {
             const dt = e.originalEvent.dataTransfer;
-            if (!hasImages(dt) || readOnly) return;
+            if (!hasFiles(dt) || !acceptsDrop(e.target)) return;
             e.preventDefault();
             e.stopPropagation();
             dt.dropEffect = 'copy';
@@ -589,15 +598,16 @@
             if (!bodyEl.contains(e.originalEvent.relatedTarget)) bodyEl.classList.remove('drag-over');
         }).on('drop', (e) => {
             bodyEl.classList.remove('drag-over');
-            const files = imageFilesFrom(e.originalEvent.dataTransfer);
+            if (!acceptsDrop(e.target)) return;
+            const files = filesFrom(e.originalEvent.dataTransfer);
             if (!files.length) return;
             e.preventDefault();
             e.stopPropagation();
-            insertImages(files);
+            insertFiles(files);
         });
 
-        $('#imageFileInput').on('change', function () {
-            insertImages(Array.from(this.files || []));
+        $('#imageFileInput, #attachFileInput').on('change', function () {
+            insertFiles(Array.from(this.files || []));
             this.value = '';
         });
 
@@ -748,7 +758,7 @@
     }
 
     SN.editor = {
-        init, open, close, flush, undo, redo, format, setMode, cycleMode, insertImages,
+        init, open, close, flush, undo, redo, format, setMode, cycleMode, insertFiles, acceptsDrop,
         /** Replaces [start, end) of the content as one undo step (see edit). */
         replaceRange: edit,
         onEvent: (fn) => listeners.push(fn),

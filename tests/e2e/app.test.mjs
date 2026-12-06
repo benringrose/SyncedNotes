@@ -7,6 +7,7 @@
 // BASE_URL overrides the server address (default http://localhost:5177).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { chromium, request } from 'playwright';
 
 const BASE = process.env.BASE_URL || 'http://localhost:5177';
@@ -259,6 +260,61 @@ test('pastes images as attachments that upload and render', async () => {
   const res = await page.evaluate(async (u) => { const r = await fetch(u); return [r.status, r.headers.get('content-type')]; }, url);
   assert.deepEqual(res, [200, 'image/png']);
   assert.equal(await page.locator('#notePreview img').count(), 1);
+});
+
+test('attaches PDFs and other files as download links', async () => {
+  await newNote('Contract');
+  const pdf = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#mdToolbar [data-md="attach"]')]);
+  await chooser.setFiles({ name: 'Signed contract.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.waitForFunction(() => /\/attachments\//.test(document.getElementById('noteContent').value));
+  const md = await page.inputValue('#noteContent');
+  assert.match(md, /^\[Signed contract\.pdf\]\(\/attachments\/[0-9a-f-]{36} "\d+ B"\)\n$/);
+  const url = md.match(/\/attachments\/[0-9a-f-]{36}/)[0];
+
+  // Before it's uploaded, the preview's chip downloads the copy saved on this device.
+  const chip = page.locator('#notePreview a.attachment-link');
+  await chip.waitFor();
+  assert.equal(await chip.getAttribute('download'), 'Signed contract.pdf');
+  assert.match(await chip.getAttribute('href'), /^blob:/);
+  assert.equal(await chip.locator('.bi-file-earmark-pdf').count(), 1);
+  assert.equal(await chip.locator('.attachment-size').textContent(), `${pdf.length} B`);
+  const [local] = await Promise.all([page.waitForEvent('download'), chip.click()]);
+  assert.equal(local.suggestedFilename(), 'Signed contract.pdf');
+
+  // Files dropped onto the editor are attached too (a .docx here), without the import overlay.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['PK\u0003\u0004 not really a document'], 'Notes_v2.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    const target = document.getElementById('notePreview');
+    for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => /\[Notes_v2\.docx\]/.test(document.getElementById('noteContent').value));
+  assert.equal(await page.locator('#appDropOverlay').isHidden(), true);
+  await chip.nth(1).waitFor();
+  assert.equal(await page.locator('#notePreview .bi-file-earmark-word').count(), 1);
+
+  // Once synced, the server only ever offers it as a download.
+  await waitForSynced();
+  const res = await page.evaluate(async (u) => {
+    const r = await fetch(u, { cache: 'no-store' });
+    return [r.status, r.headers.get('content-type'), r.headers.get('content-disposition')];
+  }, url);
+  assert.equal(res[0], 200);
+  assert.ok(/^attachment;/.test(res[2]), res[2]);
+  assert.ok(res[2].includes("filename*=UTF-8''Signed%20contract.pdf"), res[2]);
+
+  // Another window has no local copy: the link points at the server and keeps the file's name.
+  const other = await context.newPage();
+  await other.goto(`${BASE}/#/note/${await page.evaluate(() => SN.editor.currentId())}`);
+  const remoteChip = other.locator('#notePreview a.attachment-link').first();
+  await remoteChip.waitFor();
+  assert.equal(await remoteChip.getAttribute('href'), url);
+  assert.equal(await remoteChip.getAttribute('download'), '');
+  const [remote] = await Promise.all([other.waitForEvent('download'), remoteChip.click()]);
+  assert.equal(remote.suggestedFilename(), 'Signed contract.pdf');
+  assert.deepEqual(await fs.readFile(await remote.path()), pdf);
+  await other.close();
 });
 
 test('app lock is enforced by the server and unlocks with PIN or passkey', async () => {

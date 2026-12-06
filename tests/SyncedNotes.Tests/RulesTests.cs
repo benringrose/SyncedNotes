@@ -147,8 +147,52 @@ public class AttachmentRulesTests
     [InlineData("holiday.webp", "image/webp", "holiday.webp")]
     [InlineData("dir/sub/pic.gif", "image/gif", "dir_sub_pic.gif")]
     [InlineData("a\u0000b\nc.png", "image/png", "a_b_c.png")]
+    [InlineData(null, "application/octet-stream", "file.bin")]
+    [InlineData("Report (final).pdf", "application/octet-stream", "Report (final).pdf")]
+    [InlineData("a:b*c?\"d\"<e>|f.pdf", "application/octet-stream", "a_b_c__d__e__f.pdf")]
+    [InlineData("..\\..\\Windows\\win.ini", "application/octet-stream", ".._.._Windows_win.ini")]
     public void File_names_are_made_safe(string? name, string contentType, string expected) =>
         Assert.Equal(expected, AttachmentRules.SanitizeFileName(name, contentType));
+
+    [Theory]
+    [InlineData("report.pdf", "application/pdf")]
+    [InlineData("REPORT.PDF", "application/pdf")]
+    [InlineData("notes.txt", "text/plain")]
+    [InlineData("Letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")]
+    [InlineData("Budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [InlineData("Deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation")]
+    [InlineData("page.html", "application/octet-stream")]
+    [InlineData("page.xhtml", "application/octet-stream")]
+    [InlineData("drawing.svg", "application/octet-stream")]
+    [InlineData("data.xml", "application/octet-stream")]
+    [InlineData("feed.rss", "application/octet-stream")]
+    [InlineData("app.js", "application/octet-stream")]
+    [InlineData("photo.png", "application/octet-stream")]
+    [InlineData("photo.jpg", "application/octet-stream")]
+    [InlineData("README", "application/octet-stream")]
+    public void File_types_come_from_the_name_but_never_as_an_image_or_a_page(string name, string expected) =>
+        Assert.Equal(expected, AttachmentRules.FileContentType(name));
+
+    [Theory]
+    [InlineData("image/png", true)]
+    [InlineData("image/avif", true)]
+    [InlineData("image/svg+xml", false)]
+    [InlineData("image/heic", false)]
+    [InlineData("application/pdf", false)]
+    [InlineData("application/octet-stream", false)]
+    public void Only_detected_images_are_shown_inline(string contentType, bool expected) =>
+        Assert.Equal(expected, AttachmentRules.IsImage(contentType));
+
+    [Theory]
+    [InlineData("image/png", "whatever.jpg", ".png")]
+    [InlineData("image/jpeg", "photo", ".jpg")]
+    [InlineData("application/pdf", "Report.PDF", ".pdf")]
+    [InlineData("application/octet-stream", "backup.tar.gz", ".gz")]
+    [InlineData("application/octet-stream", "README", ".bin")]
+    [InlineData("application/octet-stream", "odd.ext with space", ".bin")]
+    [InlineData("application/octet-stream", "name.toolongextension", ".bin")]
+    public void Exported_attachments_keep_a_safe_extension(string contentType, string fileName, string expected) =>
+        Assert.Equal(expected, AttachmentRules.ExportExtension(contentType, fileName));
 
     [Fact]
     public void Long_file_names_keep_their_extension()

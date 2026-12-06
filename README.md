@@ -19,6 +19,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - **Find and replace** in the editor with <kbd>Ctrl</kbd>+<kbd>F</kbd> and <kbd>Ctrl</kbd>+<kbd>H</kbd> (<kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>F</kbd> on a Mac). Matches are highlighted as you type, and you can match case, match whole words or use regular expressions, with `$1` in the replacement.
 - **Undo and redo** that group typing by word. Note actions (archive, move, trash, pin, recolour) can be undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the toast's Undo button.
 - **Paste or drop images** into a note. They're stored on the device and uploaded on the next sync.
+- **Attach any other file**, such as a PDF, Word document or spreadsheet: drop it onto the note, paste it, or use the paperclip button. It appears in the preview as a download link with a file-type icon and its size. Files are only ever downloaded, never opened inside the app, and like images they work offline and are limited to 15 MB each.
 
 **Organising**
 - **Binders** for categories. Work, Home, Business and Sport are created for you, and each binder can have its own colour and icon.
@@ -28,7 +29,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - **Drag and drop**:
   - Reorder notes and binders.
   - Drop notes onto a binder, tag, Pinned, Archive or Trash.
-  - Drop `.md` files to import them, or images into the editor.
+  - Drop images and other files onto an open note to attach them, or `.md` files anywhere else to import them.
 - Search titles, content and tags (`#tag` filters by tag), with matches highlighted.
 
 **Reminders**
@@ -62,12 +63,13 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
   - Rate-limited sign-in, unlock and integration endpoints.
   - Hashed API tokens.
   - Quick-add links protected by Fetch Metadata.
+  - Attachments are checked on the server. Images are recognised by their content, not their name or declared type. Every other file is served only as a download, in a sandbox, and a type a browser could run (HTML, SVG, XML, JavaScript) is sent as plain binary.
 
 **Keyboard and integrations**
 - A **command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>) for jumping to notes, tags (`#`), binders (`@`) and every command (`>`). Press <kbd>?</kbd> to see all keyboard shortcuts.
 - **Microsoft PowerToys Command Palette**: add and search notes from <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>. Use Bookmarks with no installation, or the optional native extension in [`tools/PowerToys`](tools/PowerToys/README.md).
 - A quick-add URL (`/new?title=…&text=…&tags=…&binder=…`), a bookmarklet, and a token-authenticated API.
-- Export every note as a `.zip` of Markdown files with YAML front matter and images. Import `.md` and `.txt` files.
+- Export every note as a `.zip` of Markdown files with YAML front matter, images and attached files. Import `.md` and `.txt` files.
 
 ## Getting started
 
@@ -93,16 +95,16 @@ Settings live in `appsettings.json` and can be overridden with environment varia
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `DataDirectory` | `./App_Data` | Folder for the SQLite database. Notes, images, accounts and data-protection keys are all in one file. |
+| `DataDirectory` | `./App_Data` | Folder for the SQLite database. Notes, images and attached files, accounts and data-protection keys are all in one file. |
 | `ConnectionStrings:Default` | *(empty)* | Full SQLite connection string. Overrides `DataDirectory`. |
 | `Auth:Registration` | `FirstUserOnly` | `FirstUserOnly`, `Open` (anyone can create an account; each sees only their own notes) or `Closed`. |
 | `Auth:SessionDays` | `60` | How long a device stays signed in without being used (sliding). |
 | `Passkeys:ServerDomain` | *(request host)* | The WebAuthn relying-party ID. Set this if the app is reachable under several host names. |
-| `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images. |
 | `WebPush:Enabled` | `true` | Sends reminder notifications. When `false`, reminders still sync and show in the open app, but nothing is pushed. |
 | `WebPush:Subject` | *(app's HTTPS address)* | The contact that push services see with each message: a `mailto:` or `https:` URI. Some push services, such as Apple's, require one, so set it if the app isn't served over HTTPS. |
 | `WebPush:PublicKey`, `WebPush:PrivateKey` | *(generated)* | The VAPID key pair, base64url-encoded. When they're not set, a key pair is generated on first start and kept in the database. Set both or neither. Changing the key turns notifications off on every device until it's turned on again. |
 | `WebPush:AllowedHosts` | *(empty)* | Extra push service host names. The server only sends push messages to the push services that browsers use (Google, Mozilla, Microsoft and Apple), so a browser can't point it at another address. |
+| `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images and files. |
 
 ## Deploying
 
@@ -113,7 +115,7 @@ dotnet publish SyncedNotes -c Release -o ./publish
 - Run it behind a reverse proxy that terminates HTTPS, such as a Cloudflare Tunnel, Caddy, nginx, IIS or Azure App Service. Behind a proxy:
   - Set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so the app sees the original scheme and the visitor's IP address. Sign-in attempts are rate-limited per IP address, so without this setting every visitor shares the proxy's address and its limit.
   - Pass the original `Host` header through. Caddy does this by default; in nginx, add `proxy_set_header Host $host;`. Passkeys are tied to the domain, and the links that the quick-add API returns use it too.
-- Put `DataDirectory` on persistent storage. Notes, images and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
+- Put `DataDirectory` on persistent storage. Notes, images, attached files and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
 - The data-protection keys that protect sign-in cookies are stored in the database, so restarts and redeploys don't sign anyone out.
 - For reminder notifications, the server needs outbound HTTPS access to the push services: `fcm.googleapis.com` (Chrome and other Chromium browsers), `updates.push.services.mozilla.com` (Firefox), `*.notify.windows.com` (Edge on Windows) and `*.push.apple.com` (Safari). Set `WebPush:Enabled=false` to turn notifications off.
 
@@ -266,7 +268,7 @@ SyncedNotes/
   Program.cs              Composition root: EF Core/SQLite, Identity + passkeys, cookies, rate limits, pipeline
   Data/                   Entities, AppDbContext, EF Core migrations
   Auth/                   Passkey sign-in, app-lock claim, recovery codes, API tokens, registration policy
-  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments, export, quick API, push devices
+  Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments (images and files), export, quick API, push devices
   Sync/                   Sync protocol models, merge rules (SyncService), validation
   Reminders/              Background service that sends due reminders
   WebPush/                Web Push: message encryption (RFC 8291), VAPID (RFC 8292), push service allowlist, sender
@@ -302,7 +304,7 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images, export, API tokens, CSRF and rate limits, reminders and Web Push, and checks that one account can't see another's notes. The Web Push tests use a fake push service and decrypt every message the way a browser would.
+`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, CSRF and rate limits, and checks that one account can't see another's notes.
 
 End-to-end tests run against a real server in Chromium, with a virtual passkey authenticator. Push messages are delivered to the service worker through the Chrome DevTools Protocol.
 

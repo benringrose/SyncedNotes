@@ -139,7 +139,7 @@
         const s = SN.app.session();
         const typed = await ui.prompt({
             title: 'Delete your account?',
-            label: `This permanently deletes your account, every note and image, on all devices. Type your username (${s.userName}) to confirm.`,
+            label: `This permanently deletes your account, every note, image and attached file, on all devices. Type your username (${s.userName}) to confirm.`,
             okText: 'Delete everything',
         });
         if (typed === null) return;

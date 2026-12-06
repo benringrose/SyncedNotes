@@ -218,6 +218,7 @@
                     </div>
                     <button type="button" class="tb" data-md="link" title="Link (Ctrl+K)" aria-label="Link"><i class="bi bi-link-45deg"></i></button>
                     <button type="button" class="tb" data-md="image" title="Insert image" aria-label="Insert image"><i class="bi bi-image"></i></button>
+                    <button type="button" class="tb" data-md="attach" title="Attach a file, such as a PDF" aria-label="Attach a file"><i class="bi bi-paperclip"></i></button>
                     <button type="button" class="tb" data-md="table" title="Table" aria-label="Table"><i class="bi bi-table"></i></button>
                     <button type="button" class="tb" data-md="hr" title="Divider" aria-label="Divider"><i class="bi bi-dash-lg"></i></button>
                     <span class="sep"></span>
@@ -253,13 +254,13 @@
                         </div>
                         <div class="md-input-stack">
                             <div class="md-highlights" id="findHighlights" aria-hidden="true"><div class="md-highlights-inner"></div></div>
-                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images here." aria-label="Note content"></textarea>
+                            <textarea id="noteContent" class="md-input" spellcheck="true" placeholder="Start writing… Markdown is supported. Paste or drop images and files here." aria-label="Note content"></textarea>
                         </div>
                     </div>
                     <div class="editor-preview-wrap" id="previewScroll">
                         <article id="notePreview" class="markdown-body" aria-label="Preview"></article>
                     </div>
-                    <div class="drop-overlay"><i class="bi bi-image"></i> Drop images to insert them</div>
+                    <div class="drop-overlay"><i class="bi bi-paperclip"></i> Drop images or files to add them to this note</div>
                 </div>
 
                 <footer class="editor-footer">
@@ -279,6 +280,7 @@
     <div class="toast-stack" id="toasts" aria-live="polite"></div>
     <div class="app-drop-overlay" id="appDropOverlay" hidden><i class="bi bi-file-earmark-arrow-down"></i>Drop Markdown files to import them as notes</div>
     <input type="file" id="imageFileInput" accept="image/*" multiple hidden />
+    <input type="file" id="attachFileInput" multiple hidden />
     <input type="file" id="importFileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden />
 
     <script src="~/lib/jquery/jquery.min.js" asp-append-version="true"></script>

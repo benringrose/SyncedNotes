@@ -58,12 +58,13 @@ self.addEventListener('fetch', (event) => {
     if (url.origin !== self.location.origin) return;
     if (url.pathname.startsWith('/api/') || url.pathname === '/sw.js' || url.pathname === '/healthz') return;
 
-    if (request.mode === 'navigate') {
-        event.respondWith(APP_PATHS.has(url.pathname.toLowerCase()) ? appShell(event) : page(event));
+    // Before navigations: downloading or opening an attachment is a navigation too, and should work offline.
+    if (url.pathname.startsWith('/attachments/')) {
+        event.respondWith(attachment(event, url));
         return;
     }
-    if (url.pathname.startsWith('/attachments/')) {
-        event.respondWith(attachment(request, url));
+    if (request.mode === 'navigate') {
+        event.respondWith(APP_PATHS.has(url.pathname.toLowerCase()) ? appShell(event) : page(event));
         return;
     }
     event.respondWith(staticAsset(request));
@@ -151,8 +152,16 @@ async function staticAsset(request) {
     }
 }
 
-/** Images never change once uploaded: cache first, then images still waiting to upload, then the network. */
-async function attachment(request, url) {
+/**
+ * Attachments (images and other files) never change once uploaded: cache first, then ones still waiting to upload,
+ * then the network. Local copies get the same headers as the server's, so a file is always a download.
+ */
+async function attachment(event, url) {
+    const request = event.request;
+    // A navigation (a download) may have a preload request in flight; let it settle whichever answer is used.
+    const preload = request.mode === 'navigate' ? Promise.resolve(event.preloadResponse).catch(() => undefined) : Promise.resolve();
+    event.waitUntil(preload);
+
     const cache = await caches.open(CACHE_ATTACHMENTS);
     const key = url.pathname;
     const cached = await cache.match(key, { ignoreVary: true });
@@ -161,16 +170,15 @@ async function attachment(request, url) {
     try {
         const id = key.split('/').pop();
         const local = await SN.db.get('attachments', id);
-        if (local && local.blob) {
-            return new Response(local.blob, { headers: { 'Content-Type': local.type || 'application/octet-stream' } });
-        }
+        if (local && local.blob) return new Response(local.blob, { headers: SN.util.attachmentHeaders(local) });
     } catch { /* not available locally */ }
 
     try {
-        const res = await fetch(request);
+        const res = (await preload) || await fetch(request);
         if (res.ok) await cache.put(key, res.clone());
         return res;
     } catch {
+        if (request.mode === 'navigate') return (await caches.match(OFFLINE_URL, { ignoreVary: true })) || Response.error();
         return new Response(PLACEHOLDER_IMAGE, { headers: { 'Content-Type': 'image/svg+xml' } });
     }
 }
