@@ -70,6 +70,7 @@ Sign in with a **passkey**, write in Markdown with a live preview, and keep work
 - **App lock** hides your notes after a period of inactivity, when you switch away, or when the app is opened. Unlock with your passkey or an optional PIN.
   - The lock is **enforced by the server**: a locked session gets HTTP 423 from every notes API.
   - It also works offline.
+- **Honey traps** block scanners, bots and intruders: decoy pages, an invisible link and form field, and usernames such as `root`. Whoever triggers one loses their IP address, their account or both, on the server and in Cloudflare Zero Trust, and you get an email. See [Honey traps](#honey-traps).
 - Built for one person, but every account only ever sees its own notes. By default only the first account can register.
 - Other protections:
   - A strict Content Security Policy with no inline scripts.
@@ -123,6 +124,19 @@ Settings live in `appsettings.json` and can be overridden with environment varia
 | `WebPush:Subject` | *(app's HTTPS address)* | The contact that push services see with each message: a `mailto:` or `https:` URI. Some push services, such as Apple's, require one, so set it if the app isn't served over HTTPS. |
 | `WebPush:PublicKey`, `WebPush:PrivateKey` | *(generated)* | The VAPID key pair, base64url-encoded. When they're not set, a key pair is generated on first start and kept in the database. Set both or neither. Changing the key turns notifications off on every device until it's turned on again. |
 | `WebPush:AllowedHosts` | *(empty)* | Extra push service host names. The server only sends push messages to the push services that browsers use (Google, Mozilla, Microsoft and Apple), so a browser can't point it at another address. |
+| `HoneyTraps:Enabled` | `true` | Turns the [honey traps](#honey-traps), and the blocks they made on this server, on or off. |
+| `HoneyTraps:Block` | `Both` | What a trap blocks. `Both`: the IP address, plus the account when the visitor is signed in. `UserOrIpAddress`: the account when the visitor is signed in, otherwise the IP address. `IpAddress` or `User`: only that. |
+| `HoneyTraps:IpBlockDays` | `30` | Days until an IP address is unblocked. `0` means never. Accounts stay blocked until you unblock them. |
+| `HoneyTraps:NeverBlock` | *(empty)* | IP addresses and CIDR ranges that are never blocked, separated by commas, such as `203.0.113.7, 2001:db8:1::/48`. |
+| `HoneyTraps:ExtraPaths` | *(empty)* | More decoy paths, separated by commas, such as `/admin, /old-site`. Each also covers everything below it. |
+| `HoneyTraps:Email:Enabled` | `true` | Emails an alert for each triggered trap, once `To` and `Host` are set. |
+| `HoneyTraps:Email:To` | *(empty)* | Who gets the alerts. Separate several addresses with commas. |
+| `HoneyTraps:Email:From` | *(SMTP user or recipient)* | The sender. |
+| `HoneyTraps:Email:Prefix` | `[ALERT]` | The text that the subject and the signature of every alert start with. |
+| `HoneyTraps:Email:Host`, `Port`, `UserName`, `Password` | port `587` | The SMTP server. Put the password in an environment variable. |
+| `HoneyTraps:Email:Security` | `Auto` | `Auto` uses TLS on port 465 and requires STARTTLS on any other port. Or choose `StartTls`, `Tls`, or `None` for a mail relay on your own network. |
+| `HoneyTraps:Cloudflare:Enabled` | `true` | Also adds blocked IP addresses to a Cloudflare Zero Trust list, once the three settings below are set. |
+| `HoneyTraps:Cloudflare:AccountId`, `ListId`, `ApiToken` | *(empty)* | Your Cloudflare account, the list, and an API token with the **Zero Trust Write** permission. Put the token in an environment variable. |
 | `DisableBackgroundCleanup` | `false` | Turns off the job that empties trash older than 30 days and removes unused images and files. |
 
 ## Deploying
@@ -137,13 +151,14 @@ dotnet publish SyncedNotes -c Release -o ./publish
 - Put `DataDirectory` on persistent storage. Notes, images, attached files and settings all live in the one SQLite database. While the app is running, back it up with `sqlite3 syncednotes.db ".backup backup.db"`. With the app stopped, you can copy `syncednotes.db`, plus `syncednotes.db-wal` if it exists.
 - The data-protection keys that protect sign-in cookies are stored in the database, so restarts and redeploys don't sign anyone out.
 - For reminder notifications, the server needs outbound HTTPS access to the push services: `fcm.googleapis.com` (Chrome and other Chromium browsers), `updates.push.services.mozilla.com` (Firefox), `*.notify.windows.com` (Edge on Windows) and `*.push.apple.com` (Safari). Set `WebPush:Enabled=false` to turn notifications off.
+- For honey trap alerts, the server needs outbound access to your SMTP server, and to `api.cloudflare.com` if you use the Cloudflare list.
 
 ### With Docker and a Cloudflare Tunnel
 
 The [`docker`](docker) folder builds the image straight from this GitHub repository, so it's all a server needs. It runs the app behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/), and **the server publishes no ports**:
 
 - The app is on an internal Docker network. Nothing outside the Compose project can connect to it.
-- The app's only route out is a separate `push` network, which it uses to send reminder notifications to the browsers' push services.
+- The app's only route out is a separate `push` network, which it uses to send reminder notifications to the browsers' push services, and for the [honey traps'](#honey-traps) emails and Cloudflare updates.
 - The `cloudflared` container is the only other container on that network. It opens an outbound connection to Cloudflare, and Cloudflare sends visitors' requests for `https://DOMAIN` back through it to the app.
 - Cloudflare serves HTTPS, so the server needs no certificate and no open inbound ports.
 
@@ -187,7 +202,7 @@ docker compose up -d --build
 - **Only the server can reach the app directly.** Like any Docker network, the internal network is reachable from the server itself, at the container's own address, but not from other machines or other containers.
 - **Moving from the earlier Caddy setup?** Keep the same `DOMAIN`, so existing passkeys keep working. Delete the domain's DNS record that pointed at the server before you add the route. Then run `docker compose up -d --build --remove-orphans` once, which removes the old Caddy container. You can then close ports 80 and 443.
 - The GitHub token reaches the build only as BuildKit's `GIT_AUTH_TOKEN` secret, so it's never stored in the image, its layers or its history. If the build can't fetch the repository, check the token first. Some older Docker Compose releases didn't pass `.env` values to build secrets, so if the token is right, update Compose or set it in the shell with `export GIT_PAT=…`.
-- **Notifications off.** To turn off reminder notifications, set `NOTIFICATIONS=false` in `.env`. You can then also remove `- push` from the `syncednotes` service's networks in `docker-compose.yml`, so the app has no route out at all.
+- **Notifications off.** To turn off reminder notifications, set `NOTIFICATIONS=false` in `.env`. You can then also remove `- push` from the `syncednotes` service's networks in `docker-compose.yml`, so the app has no route out at all. The honey traps still block visitors on the server then, but can't send email or update Cloudflare.
 - Both containers run as non-root users, on read-only file systems, without Linux capabilities. The app's database is in the `syncednotes_data` volume, so it survives rebuilds and updates.
 - To back up, stop the app for a moment and archive the volume:
 
@@ -220,6 +235,63 @@ dotnet SyncedNotes.dll recovery-codes <username>
 With Docker, run `docker compose exec syncednotes dotnet SyncedNotes.dll recovery-codes <username>` in the `docker` folder instead.
 
 Either way, this prints a fresh set of recovery codes. Sign in at `/Account/Recover`, then add a new passkey under **Settings → Security**.
+
+### Honey traps
+
+Honey traps are things that a person using the app never touches, but that scanners, bots and intruders do. Triggering one gets the visitor blocked straight away, and you get an email about it.
+
+| Trap | Triggered by |
+| --- | --- |
+| **Decoy pages** | Opening a path that this app doesn't have but attack tools look for: `/wp-login.php`, `/.env`, `/.git/config`, `/phpmyadmin`, `/appsettings.json`, any `.php` file and so on. |
+| **Decoy APIs** | Calling an admin or debug API that doesn't exist, such as `/api/admin` or `/api/users`. This is the one a signed-in intruder is most likely to find. |
+| **Hidden link** | Following an invisible link on the sign-in pages. `robots.txt` tells crawlers to stay away from it, so well-behaved ones aren't caught. |
+| **Hidden form field** | Filling in an invisible field on the sign-in, recovery or registration form. |
+| **Decoy usernames** | Trying to sign in as `admin`, `administrator`, `root`, `sysadmin`, `superuser` or `webmaster`. A name that belongs to a real account isn't a trap. |
+
+**What gets blocked**
+
+- **IP addresses** get "Access denied" for everything. An IPv6 visitor's whole /64 network is blocked, because they can switch between its addresses at will.
+- **Accounts** are signed out on every device and can't sign in. Their API tokens stop working and their reminders wait. Public links to their notes keep working.
+- **Never blocked**: private addresses such as `192.168.1.5`, anything in `HoneyTraps:NeverBlock`, and requests from a reverse proxy that the app hasn't been told about, because blocking the proxy would block everyone. If you use a proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (see [Deploying](#deploying)). You still get the email, and it says why nothing was blocked.
+- **Links and images can't get anyone blocked.** A link or an image in a note or on another website could point at a trap, so requests that a page led the browser to don't count. That can't be told apart for a link opened from another program, such as a chat app, so don't open links to your own server that end in something like `/.env`.
+- `/admin` isn't a trap, because you might try it yourself. Add it with `HoneyTraps:ExtraPaths` if you like.
+
+**The email** says which trap was triggered, by whom (if they were signed in), their IP address, browser and country (if Cloudflare passes it on), what was blocked, and the commands to undo it. One visitor causes at most one email an hour, and at most 20 are sent in an hour. The server's log has every trigger.
+
+#### Unblocking
+
+See what's blocked:
+
+```bash
+dotnet SyncedNotes.dll blocks
+```
+
+Unblock an IP address or a username, or everything with `--all`:
+
+```bash
+dotnet SyncedNotes.dll unblock <IP address or username>
+```
+
+With Docker, run `docker compose exec syncednotes dotnet SyncedNotes.dll unblock …` in the `docker` folder instead. The server picks it up within 15 seconds, and the address is taken out of the Cloudflare list too. If you've locked yourself out, this is the way back in. Setting `HoneyTraps:Enabled` to `false` also lifts every block on the server, but doesn't change the Cloudflare list.
+
+#### Blocking in Cloudflare Zero Trust
+
+The server adds blocked addresses to a Zero Trust list and removes them when the block ends. An Access policy that uses the list then stops those visitors at Cloudflare, before they reach your server. You set this up once in the [Cloudflare dashboard](https://dash.cloudflare.com/):
+
+1. Go to **Zero Trust** > **Reusable components** > **Lists** and select **Create manual list**. Name it, for example, `SyncedNotes blocked` and choose the list type for IP addresses.
+2. [Create an API token](https://dash.cloudflare.com/profile/api-tokens) for your account with the **Zero Trust Write** permission (shown as **Zero Trust: Edit** in some places). Don't give it any other permission.
+3. Find the list's ID. This prints the `id` and name of every list:
+
+   ```bash
+   curl "https://api.cloudflare.com/client/v4/accounts/<account ID>/gateway/lists" --header "Authorization: Bearer <API token>"
+   ```
+
+4. Set `HoneyTraps:Cloudflare:AccountId`, `ListId` and `ApiToken`, and restart the app. With Docker, they're `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_LIST_ID` and `CLOUDFLARE_API_TOKEN` in `.env`.
+5. Use the list in an Access policy. Without this step, Cloudflare knows the addresses but doesn't block them. Go to **Zero Trust** > **Access controls** > **Applications**.
+   - **If the app isn't behind Access yet**, create a **Self-hosted** application for its host name, with one policy: action **Bypass**, **Include** *Everyone*, **Exclude** *IP list* > your list. Everyone else reaches the app as before, and Access turns the addresses in the list away.
+   - **If you already use Access for the app**, add a policy above the others: action **Block**, **Include** *IP list* > your list. If one of your policies is a **Bypass** policy, add the list to its **Exclude** rules instead, because Access checks Bypass policies before Block ones.
+
+Use a list just for this. The server leaves entries that you added yourself alone, but a list holds at most 1,000 entries on most plans. That's also why blocked addresses expire after 30 days by default. If Cloudflare can't be reached, the address is still blocked on the server, and the server keeps trying.
 
 ## Using SyncedNotes
 
@@ -326,6 +398,7 @@ SyncedNotes/
   Endpoints/              Minimal APIs: auth, session/lock, account, sync, attachments (images and files), export, quick API, push devices, sharing
   Sync/                   Sync protocol models, merge rules (SyncService), validation
   Reminders/              Background service that sends due reminders
+  HoneyTraps/             Traps, block list, Cloudflare Zero Trust list, alert emails, and the blocks/unblock commands
   WebPush/                Web Push: message encryption (RFC 8291), VAPID (RFC 8292), push service allowlist, sender
   Services/               Seeding, export (.zip), public links, cleanup job, service-worker generator
   Infrastructure/         CSRF/lock filters, security headers, quick-add link guard
@@ -362,7 +435,7 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, public links (expiry, turning off, trash, images and files), CSRF and rate limits, and checks that one account can't see another's notes.
+`dotnet test` runs the integration tests in `tests/SyncedNotes.Tests`. They exercise the HTTP API in an in-memory test server with a real SQLite database. They cover sign-in, recovery codes, app lock, sync and conflicts, images and file attachments, export, API tokens, public links (expiry, turning off, trash, images and files), honey traps (against a fake Cloudflare API and a small mail server), CSRF and rate limits, and checks that one account can't see another's notes.
 
 The note search has unit tests that need only Node.js:
 
@@ -399,6 +472,8 @@ End-to-end tests run against a real server in Chromium, with a virtual passkey a
 To regenerate the icons after editing `SyncedNotes/wwwroot/icons/icon.svg` or `tools/icons/maskable.svg`, run `node tools/icons/render-icons.js` (this needs the `playwright` package).
 
 ## Third-party components
+
+The server sends honey trap alerts with [MailKit](https://github.com/jstedfast/MailKit) (MIT).
 
 All front-end libraries are served from `wwwroot/lib`, with their licence files, so the app never depends on a CDN and works offline:
 

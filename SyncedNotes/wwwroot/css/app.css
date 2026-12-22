@@ -249,6 +249,8 @@ kbd {
 .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; font-weight: 700; font-size: 1.25rem; }
 .auth-title { font-size: 1.45rem; font-weight: 700; margin-bottom: 6px; }
 .auth-subtitle { color: var(--sn-muted); margin-bottom: 22px; }
+/* The honey trap field (Pages/Shared/_HoneyTraps.cshtml): out of sight, but not display: none, which bots look for. */
+.auth-extra { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .auth-links { margin-top: 18px; text-align: center; font-size: 0.9rem; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; color: var(--sn-muted); }
 .auth-footer { margin-top: 18px; color: var(--sn-muted); font-size: 0.85rem; }
 

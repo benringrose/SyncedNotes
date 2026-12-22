@@ -17,6 +17,7 @@
 </div>
 
 <form id="loginForm" data-return-url="@Model.ReturnUrl" novalidate>
+    <partial name="_HoneyTraps" />
     <div class="mb-3">
         <label for="userName" class="form-label">Username <span class="text-body-secondary small">(optional)</span></label>
         <input id="userName" name="userName" class="form-control" autocomplete="username webauthn"

@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SyncedNotes.Auth;
 using SyncedNotes.Data;
 using SyncedNotes.Endpoints;
+using SyncedNotes.HoneyTraps;
 using SyncedNotes.Infrastructure;
 using SyncedNotes.Reminders;
 using SyncedNotes.Services;
@@ -97,6 +99,19 @@ builder.Services.ConfigureApplicationCookie(options =>
         }
         context.Response.Redirect(context.RedirectUri);
         return Task.CompletedTask;
+    };
+    // An account blocked by a honey trap is signed out on every device, on its next request.
+    var validatePrincipal = options.Events.OnValidatePrincipal;
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        var blocks = context.HttpContext.RequestServices.GetRequiredService<BlockList>();
+        if (await blocks.IsUserBlockedAsync(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            return;
+        }
+        await validatePrincipal(context);
     };
 });
 
@@ -197,6 +212,9 @@ if (webPushEnabled && !config.GetValue<bool>("DisableBackgroundReminders"))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<ReminderService>());
 }
 
+// Honey traps: block and report visitors who touch things that only scanners, bots and intruders do.
+builder.Services.AddHoneyTraps(config);
+
 var app = builder.Build();
 
 // ---------------------------------------------------------------------------------------------
@@ -237,6 +255,13 @@ if (args is ["recovery-codes", var targetUser, ..])
     return;
 }
 
+// See what the honey traps have blocked:  dotnet SyncedNotes.dll blocks
+// Undo it:                                dotnet SyncedNotes.dll unblock <IP address or username>
+if (await app.Services.RunHoneyTrapCommandAsync(args, Console.Out)) return;
+
+app.Services.CheckHoneyTraps();
+var honeyTrapsEnabled = app.Services.GetRequiredService<IOptions<HoneyTrapOptions>>().Value.Enabled;
+
 // ---------------------------------------------------------------------------------------------
 // HTTP pipeline
 // ---------------------------------------------------------------------------------------------
@@ -247,10 +272,12 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
+if (honeyTrapsEnabled) app.UseMiddleware<BlockedAddressMiddleware>();
 app.UseHttpsRedirection();
 app.UseMiddleware<QuickAddLinkGuardMiddleware>();
 app.UseRouting();
 app.UseAuthentication();
+if (honeyTrapsEnabled) app.UseMiddleware<HoneyTrapMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -263,6 +290,12 @@ app.MapGet("/sw.js", (ServiceWorkerScript sw, HttpContext context) =>
     context.Response.Headers["Service-Worker-Allowed"] = "/";
     return Results.Text(sw.Script, "text/javascript; charset=utf-8");
 }).AllowAnonymous().ExcludeFromDescription();
+
+if (honeyTrapsEnabled)
+{
+    // Keeps well-behaved crawlers away from the hidden link, and points the others to it.
+    app.MapGet("/robots.txt", () => Results.Text(TrapRules.RobotsTxt)).AllowAnonymous().ExcludeFromDescription();
+}
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok", version = AppInfo.Version })).AllowAnonymous();
 

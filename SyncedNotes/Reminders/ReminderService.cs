@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SyncedNotes.Data;
 using SyncedNotes.Endpoints;
+using SyncedNotes.HoneyTraps;
 using SyncedNotes.Infrastructure;
 using SyncedNotes.Sync;
 using SyncedNotes.WebPush;
@@ -35,13 +37,15 @@ public sealed record PushPayload
 /// Delivery is at least once: a reminder is marked handled (<see cref="Note.ReminderSentAt"/>) once every device has
 /// either accepted it or turned out not to work, and devices whose push service was temporarily unavailable are retried
 /// with increasing delays. Reminders more than <see cref="StaleAfter"/> late (the server was down, for example) are
-/// dropped rather than delivered out of the blue. Reminders on trashed notes are skipped.
+/// dropped rather than delivered out of the blue. Reminders on trashed notes are skipped. Those of a blocked account wait
+/// until it's unblocked, because one of its devices may be an intruder's.
 /// </para>
 /// </summary>
 public sealed class ReminderService(
     IServiceScopeFactory scopes,
     ReminderSignal signal,
     WebPushClient push,
+    IOptions<HoneyTrapOptions> honeyTrapOptions,
     TimeProvider time,
     ILogger<ReminderService> logger) : BackgroundService
 {
@@ -58,6 +62,9 @@ public sealed class ReminderService(
     private const int SnippetLength = 180;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Accounts are only blocked while the honey traps are on.</summary>
+    private readonly bool _honeyTraps = honeyTrapOptions.Value.Enabled;
 
     /// <summary>Reminders waiting to be retried, by note id. Kept in memory: after a restart every device is tried again.</summary>
     private readonly Dictionary<Guid, PendingDelivery> _pending = [];
@@ -147,6 +154,7 @@ public sealed class ReminderService(
 
         var due = await db.Notes.AsNoTracking()
             .Where(n => n.RemindAt != null && n.ReminderSentAt == null && n.RemindAt <= now && !excluded.Contains(n.Id))
+            .Where(n => !_honeyTraps || !db.Users.Any(u => u.Id == n.UserId && u.BlockedAt != null))
             .OrderBy(n => n.RemindAt)
             .Take(BatchSize)
             .Select(n => new DueNote(n.Id, n.UserId, n.RemindAt!.Value, n.Title, n.Content.Substring(0, 2000), n.TrashedAt, n.IsDeleted))
@@ -242,6 +250,7 @@ public sealed class ReminderService(
         var waiting = _pending.Keys.ToList();
         var next = await db.Notes
             .Where(n => n.RemindAt != null && n.ReminderSentAt == null && !waiting.Contains(n.Id))
+            .Where(n => !_honeyTraps || !db.Users.Any(u => u.Id == n.UserId && u.BlockedAt != null))
             .MinAsync(n => n.RemindAt, ct);
         foreach (var pending in _pending.Values)
         {

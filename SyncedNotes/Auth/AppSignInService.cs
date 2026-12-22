@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using SyncedNotes.Data;
+using SyncedNotes.HoneyTraps;
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
 namespace SyncedNotes.Auth;
@@ -23,6 +24,7 @@ public sealed class AppSignInService(
     SignInManager<AppUser> signInManager,
     UserManager<AppUser> userManager,
     IHttpContextAccessor httpContextAccessor,
+    BlockList blocks,
     ILogger<AppSignInService> logger)
 {
     /// <summary>
@@ -71,7 +73,7 @@ public sealed class AppSignInService(
         }
 
         var user = assertion.User;
-        if (!await signInManager.CanSignInAsync(user))
+        if (await blocks.IsUserBlockedAsync(user.Id) || !await signInManager.CanSignInAsync(user))
         {
             return (SignInResult.NotAllowed, user);
         }

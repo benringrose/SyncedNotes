@@ -4,7 +4,8 @@
 # No port is published on the server. The app is on an internal Docker network that nothing outside this project can
 # reach. The cloudflared container is on that network too, and it opens an outbound connection to Cloudflare, which
 # sends visitors' requests back through it. Cloudflare serves HTTPS for DOMAIN, so the server needs no open inbound
-# ports and no certificate. The app's only route out is the "push" network, for reminder notifications.
+# ports and no certificate. The app's only route out is the "push" network, for reminder notifications and honey trap
+# alerts.
 #
 #   1. In the Cloudflare dashboard, create a tunnel, and add a published application route from DOMAIN to the service
 #      URL http://syncednotes:8080.
@@ -34,11 +35,29 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # Reminder notifications are sent through the browsers' push services (Google, Mozilla, Microsoft and Apple).
       WebPush__Enabled: ${NOTIFICATIONS:-true}
+      # Honey traps: block and report scanners, bots and intruders (see the README).
+      HoneyTraps__Enabled: ${HONEY_TRAPS:-true}
+      HoneyTraps__Block: ${HONEY_TRAPS_BLOCK:-Both}
+      HoneyTraps__IpBlockDays: ${HONEY_TRAPS_IP_BLOCK_DAYS:-30}
+      HoneyTraps__NeverBlock: ${HONEY_TRAPS_NEVER_BLOCK:-}
+      HoneyTraps__ExtraPaths: ${HONEY_TRAPS_EXTRA_PATHS:-}
+      HoneyTraps__Email__Enabled: ${ALERT_EMAILS:-true}
+      HoneyTraps__Email__To: ${ALERT_TO:-}
+      HoneyTraps__Email__From: ${ALERT_FROM:-}
+      HoneyTraps__Email__Prefix: ${ALERT_PREFIX:-[ALERT]}
+      HoneyTraps__Email__Host: ${SMTP_HOST:-}
+      HoneyTraps__Email__Port: ${SMTP_PORT:-587}
+      HoneyTraps__Email__Security: ${SMTP_SECURITY:-Auto}
+      HoneyTraps__Email__UserName: ${SMTP_USERNAME:-}
+      HoneyTraps__Email__Password: ${SMTP_PASSWORD:-}
+      HoneyTraps__Cloudflare__AccountId: ${CLOUDFLARE_ACCOUNT_ID:-}
+      HoneyTraps__Cloudflare__ListId: ${CLOUDFLARE_LIST_ID:-}
+      HoneyTraps__Cloudflare__ApiToken: ${CLOUDFLARE_API_TOKEN:-}
     # No "ports:" on purpose. The app is reachable only on the internal network, so the only way in is the tunnel.
     networks:
       - internal
-      # The route out to the push services. With NOTIFICATIONS=false, you can remove this line so the app has no
-      # route out at all.
+      # The route out to the push services, and to the mail server and Cloudflare's API for honey trap alerts. If you
+      # use none of these, you can remove this line so the app has no route out at all.
       - push
     volumes:
       - data:/data
@@ -75,8 +94,9 @@ networks:
     internal: true
   # cloudflared's route out to Cloudflare.
   outbound:
-  # The app's route out, used only to send push messages. Nothing can connect in through it, because no port is
-  # published, and the app is the only container on it. The app only sends to known push services.
+  # The app's route out, used only for push messages and honey trap alerts. Nothing can connect in through it, because
+  # no port is published, and the app is the only container on it. The app only connects to known push services, your
+  # SMTP server and Cloudflare's API.
   push:
 
 secrets:

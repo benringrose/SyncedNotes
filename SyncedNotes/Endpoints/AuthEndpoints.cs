@@ -1,29 +1,33 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using SyncedNotes.Auth;
 using SyncedNotes.Data;
+using SyncedNotes.HoneyTraps;
 using SyncedNotes.Infrastructure;
 using SyncedNotes.Services;
 
 namespace SyncedNotes.Endpoints;
 
-public sealed record RegisterOptionsRequest(string? UserName, string? DisplayName);
+public sealed record RegisterOptionsRequest(string? UserName, string? DisplayName, string? Referral) : ISignInForm;
 public sealed record RegisterCompleteRequest(string? CredentialJson, string? PasskeyName);
-public sealed record LoginOptionsRequest(string? UserName);
+public sealed record LoginOptionsRequest(string? UserName, string? Referral) : ISignInForm;
 public sealed record LoginCompleteRequest(string? CredentialJson, bool? RememberMe, string? ReturnUrl);
-public sealed record RecoverRequest(string? UserName, string? Code, string? ReturnUrl);
+public sealed record RecoverRequest(string? UserName, string? Code, string? ReturnUrl, string? Referral) : ISignInForm;
 
 /// <summary>Anonymous endpoints used by the sign-in and registration pages.</summary>
 public static partial class AuthEndpoints
 {
     public static void MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
+        var honeyTraps = app.ServiceProvider.GetRequiredService<IOptions<HoneyTrapOptions>>().Value.Enabled;
         var group = app.MapGroup("/api/auth")
             .AllowAnonymous()
             .AddEndpointFilter<AntiCsrfHeaderFilter>()
             .RequireRateLimiting(RateLimits.Auth)
             .WithTags("Auth");
+        if (honeyTraps) group.AddEndpointFilter<HoneyTrapFormFilter>();
 
         group.MapGet("/status", async (RegistrationPolicy registration, CancellationToken ct) =>
             Results.Ok(new { registrationOpen = await registration.IsOpenAsync(ct) }));
@@ -193,6 +197,7 @@ public static partial class AuthEndpoints
         UserManager<AppUser> users,
         RecoveryCodeService recoveryCodes,
         AppSignInService appSignIn,
+        BlockList blocks,
         CancellationToken ct)
     {
         const string failure = "That username and recovery code didn't match.";
@@ -202,7 +207,8 @@ public static partial class AuthEndpoints
         }
 
         var user = await users.FindByNameAsync(request.UserName.Trim());
-        if (user is null)
+        // A blocked account gets the same answer as an unknown one, without using up the code.
+        if (user is null || await blocks.IsUserBlockedAsync(user.Id))
         {
             return ApiProblems.Unauthorized(failure);
         }

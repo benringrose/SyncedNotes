@@ -30,6 +30,12 @@ public class AppUser : IdentityUser
 
     /// <summary>Consecutive failed PIN attempts; the PIN is disabled after too many failures.</summary>
     public int AppLockPinFailures { get; set; }
+
+    /// <summary>When a honey trap blocked the account (null = not blocked). A blocked account can't sign in or use API tokens.</summary>
+    public long? BlockedAt { get; set; }
+
+    /// <summary>The trap that blocked the account.</summary>
+    public string? BlockedReason { get; set; }
 }
 
 /// <summary>A note. Content is stored as Markdown.</summary>
@@ -134,6 +140,20 @@ public class PushSubscription
     public long? LastSuccessAt { get; set; }
     /// <summary>Consecutive failed deliveries; the subscription is removed after too many.</summary>
     public int FailureCount { get; set; }
+}
+
+/// <summary>An IP address that a honey trap blocked. The row is deleted once the block has ended.</summary>
+public class BlockedAddress
+{
+    /// <summary>An IPv4 address (203.0.113.7), or the /64 network of an IPv6 address (2001:db8:1:2::/64).</summary>
+    public string Address { get; set; } = "";
+    /// <summary>The trap that blocked it.</summary>
+    public string Reason { get; set; } = "";
+    public long BlockedAt { get; set; }
+    /// <summary>When the block ends (null = when someone unblocks it).</summary>
+    public long? ExpiresAt { get; set; }
+    /// <summary>When the address was added to the Cloudflare Zero Trust list (null = it isn't in the list).</summary>
+    public long? CloudflareAddedAt { get; set; }
 }
 
 /// <summary>Server-wide values generated once and kept in the database, such as the VAPID key pair.</summary>
