@@ -35,6 +35,11 @@
         return true;
     }
 
+    /** The form field that people can't see. Anything in it was typed by a bot (see HoneyTraps on the server). */
+    function referral() {
+        return $('#referral').val() || null;
+    }
+
     // ----------------------------------------------------------------------- Sign in
     function initLogin() {
         const $form = $('#loginForm');
@@ -59,7 +64,10 @@
             const $btn = $('#btnPasskeyLogin');
             busy($btn, true, 'Waiting for your passkey…');
             try {
-                const options = await pk.postJson('/api/auth/login/options', { userName: $('#userName').val().trim() || null });
+                const options = await pk.postJson('/api/auth/login/options', {
+                    userName: $('#userName').val().trim() || null,
+                    referral: referral(),
+                });
                 const credential = await pk.get(options);
                 await complete(credential.json);
             } catch (e) {
@@ -80,7 +88,10 @@
                 busy($('#btnPasskeyLogin'), true, 'Signing in…');
                 await complete(credential.json);
             } catch (e) {
-                if (e && e.name !== 'AbortError' && e.status) showAlert(e.message);
+                if (e && e.name !== 'AbortError' && e.status) {
+                    if ($('#btnPasskeyLogin').data('label')) busy($('#btnPasskeyLogin'), false);
+                    showAlert(e.message);
+                }
             }
         });
     }
@@ -99,7 +110,7 @@
             if (!userName) { showAlert('Choose a username.'); return; }
             busy($btn, true, 'Creating your passkey…');
             try {
-                const options = await pk.postJson('/api/auth/register/options', { userName, displayName });
+                const options = await pk.postJson('/api/auth/register/options', { userName, displayName, referral: referral() });
                 const credentialJson = await pk.create(options);
                 const result = await pk.postJson('/api/auth/register/complete', { credentialJson, passkeyName: pk.defaultName() });
                 markUnlocked();
@@ -143,6 +154,7 @@
                 const result = await pk.postJson('/api/auth/recover', {
                     userName: $('#userName').val().trim(),
                     code: $('#code').val().trim(),
+                    referral: referral(),
                 });
                 markUnlocked();
                 window.location.assign(result.redirect || '/');

@@ -15,12 +15,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
     public DbSet<UserState> UserStates => Set<UserState>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<BlockedAddress> BlockedAddresses => Set<BlockedAddress>();
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<AppUser>(e => e.Property(u => u.BlockedReason).HasMaxLength(50));
+
+        builder.Entity<BlockedAddress>(e =>
+        {
+            e.HasKey(b => b.Address);
+            e.Property(b => b.Address).HasMaxLength(50);
+            e.Property(b => b.Reason).HasMaxLength(50);
+        });
 
         builder.Entity<Note>(e =>
         {

@@ -73,6 +73,7 @@ public class SyncedNotesFactory : WebApplicationFactory<Program>
         builder.UseSetting("DisableBackgroundCleanup", "true");
         // Tests run the reminder service themselves (ReminderService.RunOnceAsync) so nothing is sent behind their back.
         builder.UseSetting("DisableBackgroundReminders", "true");
+        builder.UseSetting("DisableBackgroundHoneyTraps", "true");
         builder.UseSetting("Auth:Registration", _options.Registration);
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Warning");

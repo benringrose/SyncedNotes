@@ -1035,6 +1035,29 @@ test('API tokens power the quick API used by the PowerToys extension', async () 
   assert.equal((await anon.get('/api/v1/quick/notes')).status(), 401);
 });
 
+test('honey traps are out of sight, and a note cannot lead its reader into one', async () => {
+  // Images and links in a note go through the service worker, which changes what the browser says about the request.
+  // The preview may load an image while the note is still being typed, so start listening first.
+  const requested = page.waitForResponse((r) => r.url().endsWith('/wp-login.php'));
+  await newNote('Trap note', '![x](/wp-login.php) ![x](/api/admin/x.png) [backup](/.env)');
+  await page.evaluate(() => SN.editor.setMode('preview'));
+  assert.equal((await requested).status(), 404);
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(async () => (await fetch('/api/session')).status), 200);
+  await page.evaluate(() => { location.href = '/.env'; });
+  await page.waitForTimeout(500);
+  await page.goto(`${BASE}/`);
+  await page.waitForSelector('#app:not([hidden])');
+  assert.equal(await page.evaluate(async () => (await fetch('/api/session')).status), 200);
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(`${BASE}/Account/Login`);
+  const box = await visitor.locator('#referral').boundingBox();
+  assert.ok(box.x + box.width < 0, 'the hidden field is off screen');
+  assert.equal(await visitor.locator('a[href="/private/backup"]').isVisible(), false);
+  await visitor.context().close();
+});
+
 test('no uncaught page errors', () => {
   assert.deepEqual(pageErrors, []);
 });

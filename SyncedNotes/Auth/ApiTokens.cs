@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SyncedNotes.Data;
+using SyncedNotes.HoneyTraps;
 using SyncedNotes.Infrastructure;
 
 namespace SyncedNotes.Auth;
@@ -60,6 +61,7 @@ public sealed class ApiTokenAuthenticationHandler(
     ILoggerFactory logger,
     UrlEncoder encoder,
     AppDbContext db,
+    BlockList blocks,
     TimeProvider time)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
@@ -82,6 +84,10 @@ public sealed class ApiTokenAuthenticationHandler(
         if (entity is null)
         {
             return AuthenticateResult.Fail("Invalid or revoked token.");
+        }
+        if (await blocks.IsUserBlockedAsync(entity.UserId))
+        {
+            return AuthenticateResult.Fail("The account is blocked.");
         }
 
         // Record usage at most once a minute to avoid a write on every request.

@@ -247,6 +247,13 @@ namespace SyncedNotes.Data.Migrations
                     b.Property<int>("AppLockTimeoutMinutes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("BlockedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("BlockedReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("TEXT");
@@ -390,6 +397,31 @@ namespace SyncedNotes.Data.Migrations
                     b.HasIndex("UserId", "Rev");
 
                     b.ToTable("Binders");
+                });
+
+            modelBuilder.Entity("SyncedNotes.Data.BlockedAddress", b =>
+                {
+                    b.Property<string>("Address")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("BlockedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("CloudflareAddedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("ExpiresAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Address");
+
+                    b.ToTable("BlockedAddresses");
                 });
 
             modelBuilder.Entity("SyncedNotes.Data.Note", b =>

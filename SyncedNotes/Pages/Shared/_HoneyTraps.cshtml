@@ -1,0 +1,14 @@
+@using Microsoft.Extensions.Options
+@using SyncedNotes.HoneyTraps
+@inject IOptions<HoneyTrapOptions> HoneyTraps
+@* Two honey traps that people never see: a field that only bots fill in, and a link that only crawlers follow. The field
+   is off screen instead of hidden, because many bots skip hidden fields. Assistive technology, the Tab key, autofill and
+   password managers all leave it alone, and the label is there for anyone who comes across it anyway. *@
+@if (HoneyTraps.Value.Enabled)
+{
+    <div class="auth-extra" aria-hidden="true">
+        <label for="referral">Leave this field empty</label>
+        <input type="text" id="referral" name="referral" tabindex="-1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
+    </div>
+    <a href="@TrapRules.HiddenPath" rel="nofollow" tabindex="-1" hidden>Backup</a>
+}
