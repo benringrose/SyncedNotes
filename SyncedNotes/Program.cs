@@ -215,6 +215,9 @@ if (webPushEnabled && !config.GetValue<bool>("DisableBackgroundReminders"))
 // Honey traps: block and report visitors who touch things that only scanners, bots and intruders do.
 builder.Services.AddHoneyTraps(config);
 
+// Metrics and health checks for a monitoring system, on a port of their own. Off unless Monitoring:Port is set.
+builder.AddMonitoring();
+
 var app = builder.Build();
 
 // ---------------------------------------------------------------------------------------------
