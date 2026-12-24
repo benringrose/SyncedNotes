@@ -26,12 +26,21 @@ services:
         - source: git_pat
           target: GIT_AUTH_TOKEN
     image: syncednotes:latest
+    # How monitoring names this container.
+    labels:
+      monitoring.project: syncednotes
+      monitoring.service: syncednotes
     restart: unless-stopped
     environment:
       Auth__Registration: ${REGISTRATION:-FirstUserOnly}
       Passkeys__ServerDomain: ${DOMAIN:-}
+      # Metrics and health checks for a monitoring system, on a port of their own (see "Monitoring" in the README). Don't
+      # route the tunnel to it: it has no sign-in.
+      ASPNETCORE_HTTP_PORTS: "8080;9464"
+      Monitoring__Port: "9464"
       # Use the visitor's address and scheme from the X-Forwarded-* headers that Cloudflare sets. That's safe because
-      # only cloudflared can connect to the app. Don't publish a port for this service while this is set.
+      # only cloudflared and your own monitoring system can connect to the app. Don't publish a port for this service
+      # while this is set.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # Reminder notifications are sent through the browsers' push services (Google, Mozilla, Microsoft and Apple).
       WebPush__Enabled: ${NOTIFICATIONS:-true}
@@ -55,10 +64,12 @@ services:
       HoneyTraps__Cloudflare__ApiToken: ${CLOUDFLARE_API_TOKEN:-}
     # No "ports:" on purpose. The app is reachable only on the internal network, so the only way in is the tunnel.
     networks:
-      - internal
+      internal: {}
       # The route out to the push services, and to the mail server and Cloudflare's API for honey trap alerts. If you
       # use none of these, you can remove this line so the app has no route out at all.
-      - push
+      push: {}
+      monitoring:
+        aliases: [syncednotes]
     volumes:
       - data:/data
     read_only: true
@@ -69,16 +80,23 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Connects out to Cloudflare and passes requests for DOMAIN on to the app. It's the only container on both networks.
+  # Connects out to Cloudflare and passes requests for DOMAIN on to the app.
   cloudflared:
     image: cloudflare/cloudflared:latest
+    labels:
+      monitoring.project: syncednotes
+      monitoring.service: syncednotes-cloudflared
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env to the token of your Cloudflare Tunnel}
+      # The tunnel's own metrics, for a monitoring system.
+      TUNNEL_METRICS: 0.0.0.0:2000
     networks:
-      - internal
-      - outbound
+      internal: {}
+      outbound: {}
+      monitoring:
+        aliases: [syncednotes-cloudflared]
     depends_on:
       - syncednotes
     read_only: true
@@ -98,6 +116,11 @@ networks:
   # no port is published, and the app is the only container on it. The app only connects to known push services, your
   # SMTP server and Cloudflare's API.
   push:
+  # A monitoring system in another Compose project can join this network to read metrics and health checks. Nothing can
+  # get in from outside or out through it, and it's harmless when you don't use it.
+  monitoring:
+    name: syncednotes-monitoring
+    internal: true
 
 secrets:
   git_pat:
